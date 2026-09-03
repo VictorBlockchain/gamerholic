@@ -1226,28 +1226,29 @@ persistent actor Gamerholic {
     claimed : Bool;
   };
 
-  // Policy
+  // Policy — scalars are auto-stable in this persistent actor (survive upgrades) so
+  // fee policy cannot silently reset to defaults after a canister upgrade.
   /// Legacy tournament platform rake % (0–100). Kept in sync with tournamentPlatformFeeBps / 100.
-  transient var platformFeeRate : Nat = 5;
+  var platformFeeRate : Nat = 5;
   /// Heads-up (1v1 challenge) platform fee in bps of pot. Admin-set. Default 1000 = 10%.
-  transient var headsUpPlatformFeeBps : Nat = 1000;
+  var headsUpPlatformFeeBps : Nat = 1000;
   /// Tournament / room host-path platform fee in bps of pot. Admin-set. Default 500 = 5%.
-  transient var tournamentPlatformFeeBps : Nat = 500;
+  var tournamentPlatformFeeBps : Nat = 500;
   /// Arcade platform fee in basis points of each paid play fee (admin-set). Default 150 = 1.5%.
   /// Bps (not whole %) so fractional cuts like 1.5% are expressible on small play fees.
-  transient var arcadePlatformFeeBps : Nat = 150;
+  var arcadePlatformFeeBps : Nat = 150;
   /// Flat ICP fee (e8s) to submit a cabinet for community testing. Admin-set. Default 0.01 ICP.
-  transient var arcadeSubmitFeeE8s : Nat = 1_000_000;
+  var arcadeSubmitFeeE8s : Nat = 1_000_000;
   /// Dexsta XFT id whose bag receives 50% of platform fees when > 0. Admin-only. 0 = all to platform wallet.
   var platformXftId : Nat = 0;
   /// Cached bag principal for platformXftId (resolved via Dexsta bag_factory). null when xft id is 0 or unresolved.
   var platformBagPrincipal : ?Principal = null;
   /// gameId → submitter principal (idempotent debit if save retries after success)
   transient var arcadeSubmitPaid = HashMap.HashMap<Text, Principal>(64, Text.equal, Text.hash);
-  transient var minimumEntryFee : Nat = 0;
-  transient var feeRecipient : Address = "";
+  var minimumEntryFee : Nat = 0;
+  var feeRecipient : Address = "";
 
-  transient var settlementIdCounter : Nat = 0;
+  var settlementIdCounter : Nat = 0;
 
   // Admin flags as stable array (survives upgrades). HashMap is non-stable.
   var adminPrincipals : [Address] = [];
@@ -1306,8 +1307,44 @@ persistent actor Gamerholic {
   transient var challenges = HashMap.HashMap<ChallengeId, ChallengeInfo>(1024, Text.equal, Text.hash);
   transient var challengeParticipants = HashMap.HashMap<ChallengeId, [Address]>(1024, Text.equal, Text.hash);
 
-  /// entityId (tournament or challenge) → betable market settled flag (claim gate)
-  transient let betableSettledByEntity = HashMap.HashMap<Text, Bool>(64, Text.equal, Text.hash);
+  /// entityId (tournament or challenge) → betable market settled flag (claim gate).
+  /// Auto-stable array-backed so claim gates survive upgrades (a resolved market's flag
+  /// must never reset to "blocked" or, worse, to "unblocked" after an upgrade).
+  var betableSettledFlags : [(Text, Bool)] = [];
+
+  private func betableSettledGet(entityId : Text) : ?Bool {
+    for ((k, v) in betableSettledFlags.vals()) {
+      if (k == entityId) { return ?v };
+    };
+    null
+  };
+
+  private func betableSettledPut(entityId : Text, v : Bool) {
+    var out : [(Text, Bool)] = [];
+    var found = false;
+    for ((k, oldV) in betableSettledFlags.vals()) {
+      if (k == entityId) {
+        found := true;
+        out := Array.append(out, [(entityId, v)]);
+      } else {
+        out := Array.append(out, [(k, oldV)]);
+      };
+    };
+    if (not found) {
+      out := Array.append(out, [(entityId, v)]);
+    };
+    betableSettledFlags := out;
+  };
+
+  private func betableSettledDelete(entityId : Text) {
+    var out : [(Text, Bool)] = [];
+    for ((k, v) in betableSettledFlags.vals()) {
+      if (k != entityId) {
+        out := Array.append(out, [(k, v)]);
+      };
+    };
+    betableSettledFlags := out;
+  };
 
   // ── Payout authorization registries (security hardening) ────────────────
   // Native-ICP payouts move real e8s out of escrow subaccounts. Every payout is
@@ -1317,25 +1354,24 @@ persistent actor Gamerholic {
   //   "chal:" <challengeId>   → funders of a heads-up challenge escrow
   //   "tour:" <tournamentId>  → funders of a tournament escrow
   //   "room:" <roomId>        → funders of a room escrow (room subaccount)
-  // Registry maps are transient (reset on upgrade); payouts of entities created
-  // after this deploy are fully bound; pre-deploy entities fall back to
-  // admin-mediated payouts (see distribute* hardening).
-  transient let escrowFunders = HashMap.HashMap<Text, [Principal]>(2048, Text.equal, Text.hash);
+  // Registries are AUTO-STABLE list-backed in this persistent actor and accessed only
+  // through the payout-authorization helpers below, so winner validation, refunds and
+  // host-cut payees survive canister upgrades.
+  var escrowFundersList : [(Text, [Principal])] = [];
   /// Principals that joined a tournament (captured at joinTournament, msg.caller).
-  transient let tournamentJoinedPrincipals = HashMap.HashMap<Text, [Principal]>(2048, Text.equal, Text.hash);
+  var tournamentJoinedList : [(Text, [Principal])] = [];
   /// Host principal captured at tournament create (msg.caller). Authoritative host-cut payee.
-  transient let tournamentCreatorPrincipal = HashMap.HashMap<Text, Principal>(256, Text.equal, Text.hash);
+  var tournamentCreatorList : [(Text, Principal)] = [];
   /// Player principals captured at heads-up create/join (msg.caller). Seat → principal
   /// so the winner (higher score side) is provable on-chain.
-  transient let challengeCreatorPrincipal = HashMap.HashMap<Text, Principal>(1024, Text.equal, Text.hash);
-  transient let challengeOpponentPrincipal = HashMap.HashMap<Text, Principal>(1024, Text.equal, Text.hash);
+  var challengeCreatorList : [(Text, Principal)] = [];
+  var challengeOpponentList : [(Text, Principal)] = [];
   /// Room host principal captured at room create (msg.caller). Authoritative room host-cut payee.
-  transient let roomCreatorPrincipal = HashMap.HashMap<Text, Principal>(256, Text.equal, Text.hash);
+  var roomCreatorList : [(Text, Principal)] = [];
   /// Room-challenge seat principals (user Address → principal who joined with that seat).
-  transient let roomSeatPrincipals = HashMap.HashMap<Text, [(Address, Principal)]>(1024, Text.equal, Text.hash);
+  var roomSeatList : [(Text, [(Address, Principal)])] = [];
   /// Team member principals (TeamId → member Address → principal at create/invite-accept).
-  /// Needed so team prize splits can be paid to member play subaccounts on-chain.
-  transient let teamMemberPrincipals = HashMap.HashMap<TeamId, [(Address, Principal)]>(1024, Text.equal, Text.hash);
+  var teamMemberList : [(Text, [(Address, Principal)])] = [];
 
   // Rooms functionality data structures
   transient var rooms = HashMap.HashMap<RoomId, RoomInfo>(256, Text.equal, Text.hash);
@@ -1755,48 +1791,108 @@ persistent actor Gamerholic {
   // PAYOUT AUTHORIZATION HELPERS
   // ============================================================================
 
+  private func escrowFundersOf(key : Text) : [Principal] {
+    for ((k, xs) in escrowFundersList.vals()) {
+      if (k == key) { return xs };
+    };
+    []
+  };
+
+  private func escrowFundersSet(key : Text, xs : [Principal]) {
+    var out : [(Text, [Principal])] = [];
+    var found = false;
+    for ((k, v) in escrowFundersList.vals()) {
+      if (k == key) {
+        found := true;
+        out := Array.append(out, [(key, xs)]);
+      } else {
+        out := Array.append(out, [(k, v)]);
+      };
+    };
+    if (not found) { out := Array.append(out, [(key, xs)]) };
+    escrowFundersList := out;
+  };
+
   private func addUniquePrincipal(key : Text, p : Principal) {
-    let cur = switch (escrowFunders.get(key)) { case (?xs) xs; case null [] };
+    let cur = escrowFundersOf(key);
     var found = false;
     for (x in cur.vals()) { if (Principal.equal(x, p)) { found := true } };
     if (not found) {
-      escrowFunders.put(key, Array.append(cur, [p]));
+      escrowFundersSet(key, Array.append(cur, [p]));
     };
   };
 
   private func hasPrincipalIn(key : Text, p : Principal) : Bool {
-    switch (escrowFunders.get(key)) {
-      case (?xs) {
-        for (x in xs.vals()) { if (Principal.equal(x, p)) { return true } };
-        false
+    for (x in escrowFundersOf(key).vals()) {
+      if (Principal.equal(x, p)) { return true };
+    };
+    false
+  };
+
+  private func joinersOf(key : Text) : [Principal] {
+    for ((k, xs) in tournamentJoinedList.vals()) {
+      if (k == key) { return xs };
+    };
+    []
+  };
+
+  private func joinersSet(key : Text, xs : [Principal]) {
+    var out : [(Text, [Principal])] = [];
+    var found = false;
+    for ((k, v) in tournamentJoinedList.vals()) {
+      if (k == key) {
+        found := true;
+        out := Array.append(out, [(key, xs)]);
+      } else {
+        out := Array.append(out, [(k, v)]);
       };
-      case null false;
-    }
+    };
+    if (not found) { out := Array.append(out, [(key, xs)]) };
+    tournamentJoinedList := out;
   };
 
   private func addUniqueJoined(key : Text, p : Principal) {
-    let cur = switch (tournamentJoinedPrincipals.get(key)) { case (?xs) xs; case null [] };
+    let cur = joinersOf(key);
     var found = false;
     for (x in cur.vals()) { if (Principal.equal(x, p)) { found := true } };
     if (not found) {
-      tournamentJoinedPrincipals.put(key, Array.append(cur, [p]));
+      joinersSet(key, Array.append(cur, [p]));
     };
   };
 
   private func hasJoined(key : Text, p : Principal) : Bool {
-    switch (tournamentJoinedPrincipals.get(key)) {
-      case (?xs) {
-        for (x in xs.vals()) { if (Principal.equal(x, p)) { return true } };
-        false
+    for (x in joinersOf(key).vals()) {
+      if (Principal.equal(x, p)) { return true };
+    };
+    false
+  };
+
+  private func seatsOf(key : Text) : [(Address, Principal)] {
+    for ((k, xs) in roomSeatList.vals()) {
+      if (k == key) { return xs };
+    };
+    []
+  };
+
+  private func seatsSet(key : Text, xs : [(Address, Principal)]) {
+    var out : [(Text, [(Address, Principal)])] = [];
+    var found = false;
+    for ((k, v) in roomSeatList.vals()) {
+      if (k == key) {
+        found := true;
+        out := Array.append(out, [(key, xs)]);
+      } else {
+        out := Array.append(out, [(k, v)]);
       };
-      case null false;
-    }
+    };
+    if (not found) { out := Array.append(out, [(key, xs)]) };
+    roomSeatList := out;
   };
 
   /// Record the principal that took a room seat (joinRoomChallenge, msg.caller).
   private func recordRoomSeat(challengeId : Text, user : Address, p : Principal) {
     let key = "rchal:" # challengeId;
-    let cur = switch (roomSeatPrincipals.get(key)) { case (?xs) xs; case null [] };
+    let cur = seatsOf(key);
     var updated = cur;
     var found = false;
     for (i in Iter.range(0, cur.size() - 1)) {
@@ -1811,22 +1907,48 @@ persistent actor Gamerholic {
     if (not found) {
       updated := Array.append(cur, [(user, p)]);
     };
-    roomSeatPrincipals.put(key, updated);
+    seatsSet(key, updated);
   };
 
   /// Principal recorded for a room-challenge seat address ("" when unknown).
   private func roomSeatPrincipal(challengeId : Text, user : Address) : ?Principal {
-    let key = "rchal:" # challengeId;
-    switch (roomSeatPrincipals.get(key)) {
-      case null null;
-      case (?xs) {
-        for ((addr, p) in xs.vals()) {
-          if (addr == user) { return ?p };
-        };
-        null
-      };
-    }
+    for ((addr, p) in seatsOf("rchal:" # challengeId).vals()) {
+      if (addr == user) { return ?p };
+    };
+    null
   };
+
+  private func singlePGet(list : [(Text, Principal)], key : Text) : ?Principal {
+    for ((k, v) in list.vals()) {
+      if (k == key) { return ?v };
+    };
+    null
+  };
+
+  private func singlePSetN(list : [(Text, Principal)], key : Text, p : Principal) : [(Text, Principal)] {
+    var out : [(Text, Principal)] = [];
+    var found = false;
+    for ((k, v) in list.vals()) {
+      if (k == key) {
+        found := true;
+        out := Array.append(out, [(key, p)]);
+      } else {
+        out := Array.append(out, [(k, v)]);
+      };
+    };
+    if (not found) { out := Array.append(out, [(key, p)]) };
+    out
+  };
+
+
+  private func tourCreatorGet(id : Text) : ?Principal { singlePGet(tournamentCreatorList, id) };
+  private func tourCreatorPut(id : Text, p : Principal) { tournamentCreatorList := singlePSetN(tournamentCreatorList, id, p) };
+  private func challengeCreatorGet(id : Text) : ?Principal { singlePGet(challengeCreatorList, id) };
+  private func challengeCreatorPut(id : Text, p : Principal) { challengeCreatorList := singlePSetN(challengeCreatorList, id, p) };
+  private func challengeOpponentGet(id : Text) : ?Principal { singlePGet(challengeOpponentList, id) };
+  private func challengeOpponentPut(id : Text, p : Principal) { challengeOpponentList := singlePSetN(challengeOpponentList, id, p) };
+  private func roomCreatorGet(id : Text) : ?Principal { singlePGet(roomCreatorList, id) };
+  private func roomCreatorPut(id : Text, p : Principal) { roomCreatorList := singlePSetN(roomCreatorList, id, p) };
 
   private func isAdminCaller(caller : Principal) : Bool {
     hasAdminFlag(Principal.toText(caller))
@@ -1843,12 +1965,12 @@ persistent actor Gamerholic {
   /// Is `caller` one of the two heads-up participants (recorded principal or legacy
   /// principal-shaped address)?
   private func isChallengeParticipantCaller(c : ChallengeInfo, id : ChallengeId, caller : Principal) : Bool {
-    let asCreator = switch (challengeCreatorPrincipal.get(id)) {
+    let asCreator = switch (challengeCreatorGet(id)) {
       case (?cp) { Principal.equal(cp, caller) };
       case null { Principal.toText(caller) == c.creator };
     };
     if (asCreator) { return true };
-    let asOpponent = switch (challengeOpponentPrincipal.get(id)) {
+    let asOpponent = switch (challengeOpponentGet(id)) {
       case (?op) { Principal.equal(op, caller) };
       case null { Principal.toText(caller) == c.opponent };
     };
@@ -1858,31 +1980,68 @@ persistent actor Gamerholic {
   /// Is `caller` the recorded principal of the given seat (creator or opponent)?
   private func isSeatCaller(c : ChallengeInfo, id : ChallengeId, seat : Address, caller : Principal) : Bool {
     if (seat == c.creator) {
-      switch (challengeCreatorPrincipal.get(id)) {
+      switch (challengeCreatorGet(id)) {
         case (?cp) { Principal.equal(cp, caller) };
         case null { Principal.toText(caller) == c.creator };
       }
     } else if (seat == c.opponent) {
-      switch (challengeOpponentPrincipal.get(id)) {
+      switch (challengeOpponentGet(id)) {
         case (?op) { Principal.equal(op, caller) };
         case null { Principal.toText(caller) == c.opponent };
       }
     } else { false }
   };
 
+  private func teamMembersOf(teamId : TeamId) : [(Address, Principal)] {
+    for ((k, xs) in teamMemberList.vals()) {
+      if (k == teamId) { return xs };
+    };
+    []
+  };
+
+  private func teamMembersSet(teamId : TeamId, xs : [(Address, Principal)]) {
+    var out : [(Text, [(Address, Principal)])] = [];
+    var found = false;
+    for ((k, v) in teamMemberList.vals()) {
+      if (k == teamId) {
+        found := true;
+        out := Array.append(out, [(teamId, xs)]);
+      } else {
+        out := Array.append(out, [(k, v)]);
+      };
+    };
+    if (not found) { out := Array.append(out, [(teamId, xs)]) };
+    teamMemberList := out;
+  };
+
+  /// Record/refresh a member's principal (create / invite accept).
+  private func teamMemberPut(teamId : TeamId, member : Address, p : Principal) {
+    let cur = teamMembersOf(teamId);
+    var updated = cur;
+    var found = false;
+    for (i in Iter.range(0, cur.size() - 1)) {
+      if (cur[i].0 == member) {
+        let next = Array.tabulate<(Address, Principal)>(cur.size(), func(j) {
+          if (j == i) { (member, p) } else { cur[j] }
+        });
+        updated := next;
+        found := true;
+      };
+    };
+    if (not found) {
+      updated := Array.append(cur, [(member, p)]);
+    };
+    teamMembersSet(teamId, updated);
+  };
+
   /// Principal of a team member — must have been recorded on-chain at create /
   /// invite accept. Members without a record (pre-deploy teams) require an
   /// admin-mediated payout via distributeTournamentPrizesNativeICP.
   private func teamMemberPrincipalOf(teamId : TeamId, member : Address) : ?Principal {
-    switch (teamMemberPrincipals.get(teamId)) {
-      case null { null };
-      case (?xs) {
-        for ((addr, p) in xs.vals()) {
-          if (addr == member) { return ?p };
-        };
-        null
-      };
-    }
+    for ((addr, p) in teamMembersOf(teamId).vals()) {
+      if (addr == member) { return ?p };
+    };
+    null
   };
 
   // ============================================================================
@@ -2024,7 +2183,27 @@ persistent actor Gamerholic {
   // Ledger: icpLedgerPrincipal (mainnet ryjl3-tyaaa-aaaaa-aaaba-cai).
   // ============================================================================
 
-  transient var nativePayoutDone = HashMap.HashMap<Text, Bool>(256, Text.equal, Text.hash);
+  /// Payout/refund idempotency ledger. Auto-stable array (survives upgrades): a paid or
+  /// refunded pot must never be payable again after a canister upgrade. Access only via
+  /// isPayoutDone / markPayoutDone.
+  var nativePayoutDoneList : [(Text, Bool)] = [];
+
+  private func isPayoutDone(key : Text) : Bool {
+    for ((k, v) in nativePayoutDoneList.vals()) {
+      if (k == key and v) { return true };
+    };
+    false
+  };
+
+  private func markPayoutDone(key : Text) {
+    var found = false;
+    for ((k, _) in nativePayoutDoneList.vals()) {
+      if (k == key) { found := true };
+    };
+    if (not found) {
+      nativePayoutDoneList := Array.append(nativePayoutDoneList, [(key, true)]);
+    };
+  };
 
   /// Transfer ICP from an escrow subaccount into a user's play subaccount.
   private func payUserPlaySub(
@@ -2275,11 +2454,8 @@ persistent actor Gamerholic {
     moderatorPrincipal : ?Principal,
   ) : async { ok : Bool; err : Text; amount : Nat; amounts : NativePayoutAmounts } {
     let key = "chal:" # challengeId;
-    switch (nativePayoutDone.get(key)) {
-      case (?true) {
-        return { ok = false; err = "Already paid out"; amount = 0; amounts = emptyAmounts() };
-      };
-      case _ {};
+    if (isPayoutDone(key)) {
+      return { ok = false; err = "Already paid out"; amount = 0; amounts = emptyAmounts() };
     };
 
     switch (challenges.get(challengeId)) {
@@ -2303,9 +2479,9 @@ persistent actor Gamerholic {
         // Resolve the winning side's principal (recorded at create/join from msg.caller).
         let winnerOpt : ?Principal =
           if (winnerAddr == c.creator) {
-            challengeCreatorPrincipal.get(challengeId)
+            challengeCreatorGet(challengeId)
           } else {
-            challengeOpponentPrincipal.get(challengeId)
+            challengeOpponentGet(challengeId)
           };
         let winnerOk =
           switch (winnerOpt) {
@@ -2340,7 +2516,7 @@ persistent actor Gamerholic {
           moderatorPrincipal,
           headsUpPlatformFeeBps,
         );
-        if (r.ok) { nativePayoutDone.put(key, true) };
+        if (r.ok) { markPayoutDone(key) };
         { ok = r.ok; err = r.err; amount = r.amounts.winner; amounts = r.amounts }
       };
     }
@@ -2354,11 +2530,8 @@ persistent actor Gamerholic {
     moderatorPrincipal : ?Principal,
   ) : async { ok : Bool; err : Text; transfers : Nat; amounts : NativePayoutAmounts } {
     let key = "tourney:" # tournamentId;
-    switch (nativePayoutDone.get(key)) {
-      case (?true) {
-        return { ok = false; err = "Already paid out"; transfers = 0; amounts = emptyAmounts() };
-      };
-      case _ {};
+    if (isPayoutDone(key)) {
+      return { ok = false; err = "Already paid out"; transfers = 0; amounts = emptyAmounts() };
     };
 
     switch (tournaments.get(tournamentId)) {
@@ -2377,7 +2550,7 @@ persistent actor Gamerholic {
         // Authorize the caller: admin | recorded host (msg.caller at create) | a recorded
         // player (joined or funded). Legacy tournaments without a recorded host principal
         // fall back to the stored creator text when it is principal-shaped.
-        let hostOpt = tournamentCreatorPrincipal.get(tournamentId);
+        let hostOpt = tourCreatorGet(tournamentId);
         let isHost = switch (hostOpt) {
           case (?hp) { Principal.equal(hp, caller) };
           case null { Principal.toText(caller) == t.creator };
@@ -2472,7 +2645,7 @@ persistent actor Gamerholic {
           transfers += 1;
         };
 
-        if (transfers > 0) { nativePayoutDone.put(key, true) };
+        if (transfers > 0) { markPayoutDone(key) };
         { ok = transfers > 0; err = if (transfers > 0) { "" } else { "All transfers failed" }; transfers = transfers; amounts = amounts }
       };
     }
@@ -2488,11 +2661,8 @@ persistent actor Gamerholic {
     moderatorPrincipal : ?Principal,
   ) : async { ok : Bool; err : Text; amounts : NativePayoutAmounts } {
     let key = "tourney:" # tournamentId;
-    switch (nativePayoutDone.get(key)) {
-      case (?true) {
-        return { ok = false; err = "Already paid out"; amounts = emptyAmounts() };
-      };
-      case _ {};
+    if (isPayoutDone(key)) {
+      return { ok = false; err = "Already paid out"; amounts = emptyAmounts() };
     };
     switch (tournaments.get(tournamentId)) {
       case null {
@@ -2508,7 +2678,7 @@ persistent actor Gamerholic {
         if (not requireBetableSettled(tournamentId, t.betable, t.marketId)) {
           return { ok = false; err = "Betable market not settled"; amounts = emptyAmounts() };
         };
-        let hostOpt = tournamentCreatorPrincipal.get(tournamentId);
+        let hostOpt = tourCreatorGet(tournamentId);
         let isHost = switch (hostOpt) {
           case (?hp) { Principal.equal(hp, caller) };
           case null { Principal.toText(caller) == t.creator };
@@ -2613,7 +2783,7 @@ persistent actor Gamerholic {
           transfers += 1;
         };
 
-        if (transfers > 0) { nativePayoutDone.put(key, true) };
+        if (transfers > 0) { markPayoutDone(key) };
         {
           ok = transfers > 0;
           err = if (transfers > 0) { "" } else { "All transfers failed" };
@@ -2632,11 +2802,8 @@ persistent actor Gamerholic {
     moderatorPrincipal : ?Principal,
   ) : async { ok : Bool; err : Text; amounts : NativePayoutAmounts } {
     let key = "room:" # challengeId;
-    switch (nativePayoutDone.get(key)) {
-      case (?true) {
-        return { ok = false; err = "Already paid out"; amounts = emptyAmounts() };
-      };
-      case _ {};
+    if (isPayoutDone(key)) {
+      return { ok = false; err = "Already paid out"; amounts = emptyAmounts() };
     };
 
     switch (roomChallengeInfo.get(challengeId)) {
@@ -2678,7 +2845,7 @@ persistent actor Gamerholic {
         };
 
         // Room host cut payee: recorded room creator principal when known, else legacy param.
-        let hostPayee = switch (roomCreatorPrincipal.get(roomId)) {
+        let hostPayee = switch (roomCreatorGet(roomId)) {
           case (?rp) { rp };
           case null { hostPrincipal };
         };
@@ -2705,7 +2872,7 @@ persistent actor Gamerholic {
           moderatorPrincipal,
           tournamentPlatformFeeBps,
         );
-        if (r.ok) { nativePayoutDone.put(key, true) };
+        if (r.ok) { markPayoutDone(key) };
         r
       };
     }
@@ -2717,11 +2884,8 @@ persistent actor Gamerholic {
   /// cancelled challenge can never also be distributed as a prize.
   public shared({ caller }) func refundCancelledChallenge(id : ChallengeId) : async { ok : Bool; err : Text } {
     let key = "chal:" # id;
-    switch (nativePayoutDone.get(key)) {
-      case (?true) {
-        return { ok = false; err = "Already refunded / paid out" };
-      };
-      case _ {};
+    if (isPayoutDone(key)) {
+      return { ok = false; err = "Already refunded / paid out" };
     };
     switch (challenges.get(id)) {
       case null { { ok = false; err = "Challenge not found" } };
@@ -2729,7 +2893,7 @@ persistent actor Gamerholic {
         if (c.status != 0 and c.status != 6) {
           return { ok = false; err = "Challenge is not cancelled" };
         };
-        let funders = switch (escrowFunders.get(key)) { case (?xs) xs; case null [] };
+        let funders = escrowFundersOf(key);
         if (funders.size() == 0) {
           return { ok = false; err = "No recorded funders for this challenge — admin manual handling required" };
         };
@@ -2762,7 +2926,7 @@ persistent actor Gamerholic {
         if (sent == 0) {
           return { ok = false; err = "Refund transfers failed" };
         };
-        nativePayoutDone.put(key, true);
+        markPayoutDone(key);
         ignore recordTreasuryTransaction(
           #Withdrawal,
           "ICP",
@@ -2782,11 +2946,8 @@ persistent actor Gamerholic {
   /// (equal split). Caller: a funder, the recorded host, or admin. Real ledger legs.
   public shared({ caller }) func refundCancelledTournament(id : TournamentId) : async { ok : Bool; err : Text } {
     let key = "tour:" # id;
-    switch (nativePayoutDone.get("tourney:" # id)) {
-      case (?true) {
-        return { ok = false; err = "Already paid out / refunded" };
-      };
-      case _ {};
+    if (isPayoutDone("tourney:" # id)) {
+      return { ok = false; err = "Already paid out / refunded" };
     };
     switch (tournaments.get(id)) {
       case null { { ok = false; err = "Tournament not found" } };
@@ -2794,7 +2955,7 @@ persistent actor Gamerholic {
         if (t.status != 0) {
           return { ok = false; err = "Tournament is not cancelled" };
         };
-        let funders = switch (escrowFunders.get(key)) { case (?xs) xs; case null [] };
+        let funders = escrowFundersOf(key);
         if (funders.size() == 0) {
           return { ok = false; err = "No recorded funders for this tournament — admin manual handling required" };
         };
@@ -2805,7 +2966,7 @@ persistent actor Gamerholic {
           };
         };
         if (not callerAllowed) {
-          let hostOk = switch (tournamentCreatorPrincipal.get(id)) {
+          let hostOk = switch (tourCreatorGet(id)) {
             case (?hp) { Principal.equal(hp, caller) };
             case null { Principal.toText(caller) == t.creator };
           };
@@ -2834,7 +2995,7 @@ persistent actor Gamerholic {
         if (sent == 0) {
           return { ok = false; err = "Refund transfers failed" };
         };
-        nativePayoutDone.put("tourney:" # id, true);
+        markPayoutDone("tourney:" # id);
         ignore recordTreasuryTransaction(
           #Withdrawal,
           "ICP",
@@ -4292,7 +4453,7 @@ persistent actor Gamerholic {
     };
     tournaments.put(id, info);
     tournamentHosts.put(id, creator);
-    tournamentCreatorPrincipal.put(id, caller); // authoritative host principal for payouts
+    tourCreatorPut(id, caller); // authoritative host principal for payouts
     tournamentParticipants.put(id, []);
     tournamentActives.put(id, []);
     id
@@ -4313,9 +4474,9 @@ persistent actor Gamerholic {
         tournaments.put(id, { t with betable = betable; marketId = marketId });
         // Opening a market clears settled flag so claim is blocked until resolve
         if (betable and marketId != "") {
-          betableSettledByEntity.put(id, false);
+          betableSettledPut(id, false);
         } else if (not betable) {
-          betableSettledByEntity.delete(id);
+          betableSettledDelete(id);
         };
         true
       };
@@ -4405,7 +4566,7 @@ persistent actor Gamerholic {
         if (t.creator != who) { return "" };
         // Auth: recorded host principal (msg.caller at create) or admin. Legacy
         // tournaments created before principal capture keep the text check above.
-        let hostOk = switch (tournamentCreatorPrincipal.get(tournamentId)) {
+        let hostOk = switch (tourCreatorGet(tournamentId)) {
           case (?hp) { Principal.equal(hp, caller) };
           case null { true }; // legacy — creator-text check above already passed
         };
@@ -4646,7 +4807,7 @@ persistent actor Gamerholic {
       case null { false };
       case (?t) {
         if (t.status != 1) { return false }; // only open tournaments can be cancelled here
-        let hostOk = switch (tournamentCreatorPrincipal.get(id)) {
+        let hostOk = switch (tourCreatorGet(id)) {
           case (?hp) { Principal.equal(hp, caller) };
           case null { Principal.toText(caller) == t.creator };
         };
@@ -4805,7 +4966,7 @@ persistent actor Gamerholic {
     challenges.put(id, info);
     challengeParticipants.put(id, [creator]);
     // Authoritative creator principal (winner-side proof on payout)
-    challengeCreatorPrincipal.put(id, caller);
+    challengeCreatorPut(id, caller);
     id
   };
 
@@ -4968,7 +5129,7 @@ persistent actor Gamerholic {
         });
         challengeParticipants.put(id, Array.append<Address>(parts, [player]));
         // Authoritative opponent principal (winner-side proof on payout)
-        challengeOpponentPrincipal.put(id, caller);
+        challengeOpponentPut(id, caller);
         true
       }
     }
@@ -5024,7 +5185,7 @@ persistent actor Gamerholic {
           scheduledAt = sched;
           monitor = mon;
         });
-        betableSettledByEntity.put(id, false);
+        betableSettledPut(id, false);
         true
       }
     }
@@ -5160,9 +5321,9 @@ persistent actor Gamerholic {
         // Caller must be the recorded winner seat (or admin / legacy principal-shaped seat)
         let winnerAddr = scoreWinnerAddress(c);
         let winnerOpt : ?Principal = if (winnerAddr == c.creator) {
-          challengeCreatorPrincipal.get(id)
+          challengeCreatorGet(id)
         } else {
-          challengeOpponentPrincipal.get(id)
+          challengeOpponentGet(id)
         };
         let callerOk = switch (winnerOpt) {
           case (?wp) { Principal.equal(wp, caller) };
@@ -6143,32 +6304,32 @@ persistent actor Gamerholic {
     // entityId = tournament id or challenge id
     switch (tournaments.get(entityId)) {
       case (?t) {
-        let hostOk = switch (tournamentCreatorPrincipal.get(entityId)) {
+        let hostOk = switch (tourCreatorGet(entityId)) {
           case (?hp) { Principal.equal(hp, caller) };
           case null { t.creator == who };
         };
         if (not isAdminCaller(caller) and not hostOk) { return false };
         if (not t.betable) { return false };
-        betableSettledByEntity.put(entityId, settled);
+        betableSettledPut(entityId, settled);
         return true;
       };
       case null {};
     };
     switch (challenges.get(entityId)) {
       case (?c) {
-        let creatorOk = switch (challengeCreatorPrincipal.get(entityId)) {
+        let creatorOk = switch (challengeCreatorGet(entityId)) {
           case (?cp) { Principal.equal(cp, caller) };
           case null { c.creator == who };
         };
         // The opponent may also open a market for a heads-up match — let the recorded
         // opponent mark settled too (legacy: any participant text).
-        let opponentOk = switch (challengeOpponentPrincipal.get(entityId)) {
+        let opponentOk = switch (challengeOpponentGet(entityId)) {
           case (?op) { Principal.equal(op, caller) };
           case null { c.opponent == who and c.opponent != "" };
         };
         if (not isAdminCaller(caller) and not creatorOk and not opponentOk) { return false };
         if (not c.betable) { return false };
-        betableSettledByEntity.put(entityId, settled);
+        betableSettledPut(entityId, settled);
         true
       };
       case null { false };
@@ -6176,7 +6337,7 @@ persistent actor Gamerholic {
   };
 
   public query func isBetableSettled(entityId : Text) : async Bool {
-    switch (betableSettledByEntity.get(entityId)) {
+    switch (betableSettledGet(entityId)) {
       case (?v) { v };
       case null {
         // No market → treat as settled (claim not blocked by betable)
@@ -6195,7 +6356,7 @@ persistent actor Gamerholic {
 
   private func requireBetableSettled(entityId : Text, betable : Bool, marketId : Text) : Bool {
     if (not betable or marketId == "") { return true };
-    switch (betableSettledByEntity.get(entityId)) {
+    switch (betableSettledGet(entityId)) {
       case (?true) { true };
       case _ { false };
     }
@@ -6216,7 +6377,7 @@ persistent actor Gamerholic {
           case null {};
         };
         // Auth: recorded host principal or a joined player or admin (legacy: creator text)
-        let hostOpt = tournamentCreatorPrincipal.get(id);
+        let hostOpt = tourCreatorGet(id);
         let isHost = switch (hostOpt) {
           case (?hp) { Principal.equal(hp, caller) };
           case null { Principal.toText(caller) == t.creator };
@@ -6380,7 +6541,7 @@ persistent actor Gamerholic {
           case null {};
         };
         // Auth: recorded host principal or admin (legacy: creator text match)
-        let hostOpt = tournamentCreatorPrincipal.get(id);
+        let hostOpt = tourCreatorGet(id);
         let isHost = switch (hostOpt) {
           case (?hp) { Principal.equal(hp, caller) };
           case null { Principal.toText(caller) == t.creator };
@@ -6981,7 +7142,7 @@ persistent actor Gamerholic {
     rooms.put(id, room);
     roomChallenges.put(id, []);
     // Authoritative room host principal (host-cut payee on settle)
-    roomCreatorPrincipal.put(id, caller);
+    roomCreatorPut(id, caller);
     id
   };
 
@@ -7559,7 +7720,7 @@ persistent actor Gamerholic {
     playerTeams.put(creator, teamId);
     teamTournaments.put(teamId, []);
     // Record captain principal (team prize payout payee)
-    teamMemberPrincipals.put(teamId, [(creator, caller)]);
+    teamMemberPut(teamId, creator, caller);
     
     ?teamId
   };
@@ -7675,8 +7836,7 @@ persistent actor Gamerholic {
                   };
                   teamWinSplits.put(teamId, newSplits);
                   // Record accepted member principal (team prize payout payee) + seat flag
-                  let curM = switch (teamMemberPrincipals.get(teamId)) { case (?xs) xs; case null [] };
-                  teamMemberPrincipals.put(teamId, Array.append(curM, [(invitee, caller)]));
+                  teamMemberPut(teamId, invitee, caller);
                   alreadySeated := true;
                 };
                 case null {};
@@ -7833,7 +7993,7 @@ persistent actor Gamerholic {
       case null { false };
       case (?c) {
         // Only the creator cancels their own open (1 seat) challenge
-        let creatorOk = switch (challengeCreatorPrincipal.get(id)) {
+        let creatorOk = switch (challengeCreatorGet(id)) {
           case (?cp) { Principal.equal(cp, caller) };
           case null { Principal.toText(caller) == c.creator };
         };
@@ -8128,25 +8288,22 @@ persistent actor Gamerholic {
         
         // Mirror the dispute ruling into the challenge so the majority winner can claim
         // via distributeChallengePrizeNativeICP (status 4 + scoreIsFinal + seat principal).
-        switch (nativePayoutDone.get("chal:" # challengeId)) {
-          case (?_ignoreDone) {};
-          case null {
-            switch (challenges.get(challengeId)) {
-              case (?ch) {
-                if (ch.status == 4 or ch.status == 5) {
-                  if (winningAddress == ch.creator) {
-                    challenges.put(challengeId, {
-                      ch with player1score = 1; player2score = 0; status = 4; scoreIsFinal = true;
-                    });
-                  } else if (winningAddress == ch.opponent) {
-                    challenges.put(challengeId, {
-                      ch with player1score = 0; player2score = 1; status = 4; scoreIsFinal = true;
-                    });
-                  };
+        if (not isPayoutDone("chal:" # challengeId)) {
+          switch (challenges.get(challengeId)) {
+            case (?ch) {
+              if (ch.status == 4 or ch.status == 5) {
+                if (winningAddress == ch.creator) {
+                  challenges.put(challengeId, {
+                    ch with player1score = 1; player2score = 0; status = 4; scoreIsFinal = true;
+                  });
+                } else if (winningAddress == ch.opponent) {
+                  challenges.put(challengeId, {
+                    ch with player1score = 0; player2score = 1; status = 4; scoreIsFinal = true;
+                  });
                 };
               };
-              case null {};
             };
+            case null {};
           };
         };
 
