@@ -1400,8 +1400,8 @@ persistent actor Gamerholic {
   };
   
   // Treasury transaction history (immutable ledger)
-  transient let treasuryTransactions = HashMap.HashMap<Text, TreasuryTransaction>(1024, Text.equal, Text.hash);
-  transient let treasuryTransactionList = Buffer.Buffer<TreasuryTransaction>(1024);
+  transient var treasuryTransactions = HashMap.HashMap<Text, TreasuryTransaction>(1024, Text.equal, Text.hash);
+  transient var treasuryTransactionList = Buffer.Buffer<TreasuryTransaction>(1024);
 
   // Tournament refund and moderator action logs for audit trail
   type TournamentRefundLog = {
@@ -1460,7 +1460,7 @@ persistent actor Gamerholic {
     fee: Nat;
   };
   
-  transient let supportedTokens = HashMap.HashMap<Text, TokenInfo>(10, Text.equal, Text.hash);
+  transient var supportedTokens = HashMap.HashMap<Text, TokenInfo>(10, Text.equal, Text.hash);
   
   // Initialize supported tokens
   // WICP (Wrapped ICP) as PRIMARY currency - ICRC-2 approve + pull model
@@ -4551,7 +4551,7 @@ persistent actor Gamerholic {
   };
 
   /// Mainnet market_factory; override via setBetableMarketFactory (admin).
-  private transient var betableMarketFactoryId : Text = "n5nod-dqaaa-aaaau-ag5ba-cai";
+  private var betableMarketFactoryId : Text = "n5nod-dqaaa-aaaau-ag5ba-cai";
 
   public shared({ caller }) func setBetableMarketFactory(factoryId : Text) : async Bool {
     if (not (await isAdmin(Principal.toText(caller)))) { return false };
@@ -5750,7 +5750,7 @@ persistent actor Gamerholic {
     description : Text;
   };
 
-  transient let videoEvidences = HashMap.HashMap<ChallengeId, [VideoEvidence]>(256, Text.equal, Text.hash);
+  transient var videoEvidences = HashMap.HashMap<ChallengeId, [VideoEvidence]>(256, Text.equal, Text.hash);
 
   public func uploadVideoEvidence(disputeId : ChallengeId, uploader : Address, videoHash : Text, description : Text) : async Bool {
     // Check if dispute exists
@@ -6139,8 +6139,8 @@ persistent actor Gamerholic {
   };
 
   // Funding state tracking
-  transient let challengeFunding = HashMap.HashMap<ChallengeId, { challengerFunded: Bool; opponentFunded: Bool }>(256, Text.equal, Text.hash);
-  transient let tournamentPayments = HashMap.HashMap<TournamentId, [Address]>(256, Text.equal, Text.hash);
+  transient var challengeFunding = HashMap.HashMap<ChallengeId, { challengerFunded: Bool; opponentFunded: Bool }>(256, Text.equal, Text.hash);
+  transient var tournamentPayments = HashMap.HashMap<TournamentId, [Address]>(256, Text.equal, Text.hash);
 
   public query func getChallengeFundedState(id : ChallengeId) : async { challengerFunded: Bool; opponentFunded: Bool } {
     switch (challengeFunding.get(id)) {
@@ -6283,14 +6283,14 @@ persistent actor Gamerholic {
   };
 
   // Tournament settlements
-  transient let settlementsT = HashMap.HashMap<TournamentId, Settlement>(128, Text.equal, Text.hash);
-  transient let settlementsCh = HashMap.HashMap<ChallengeId, Settlement>(256, Text.equal, Text.hash);
-  transient let hostEarnings = HashMap.HashMap<Address, Nat>(256, Text.equal, Text.hash);
-  transient let tournamentRounds = HashMap.HashMap<TournamentId, [[ChallengeId]]>(64, Text.equal, Text.hash);
-  transient let tournamentSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(64, Text.equal, Text.hash);
-  transient let tournamentBracketPositions = HashMap.HashMap<TournamentId, [(Address, ?ChallengeId, ?Address)]>(64, Text.equal, Text.hash);
-  transient let tournamentBracketSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(64, Text.equal, Text.hash);
-  transient let tournamentBracketProgression = HashMap.HashMap<TournamentId, [(Nat, Nat, Nat)]>(64, Text.equal, Text.hash); // (round, position, nextRoundPosition)
+  transient var settlementsT = HashMap.HashMap<TournamentId, Settlement>(128, Text.equal, Text.hash);
+  transient var settlementsCh = HashMap.HashMap<ChallengeId, Settlement>(256, Text.equal, Text.hash);
+  transient var hostEarnings = HashMap.HashMap<Address, Nat>(256, Text.equal, Text.hash);
+  transient var tournamentRounds = HashMap.HashMap<TournamentId, [[ChallengeId]]>(64, Text.equal, Text.hash);
+  transient var tournamentSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(64, Text.equal, Text.hash);
+  transient var tournamentBracketPositions = HashMap.HashMap<TournamentId, [(Address, ?ChallengeId, ?Address)]>(64, Text.equal, Text.hash);
+  transient var tournamentBracketSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(64, Text.equal, Text.hash);
+  transient var tournamentBracketProgression = HashMap.HashMap<TournamentId, [(Nat, Nat, Nat)]>(64, Text.equal, Text.hash); // (round, position, nextRoundPosition)
 
   // Monitoring and Operations Data Structures
   transient let systemMetrics = HashMap.HashMap<Text, SystemMetrics>(1, Text.equal, Text.hash);
@@ -10368,4 +10368,276 @@ persistent actor Gamerholic {
     out
   };
 
+
+  // ---- stable mirrors ----
+
+  // ============================================================================
+
+  // UPGRADE-SAFE STATE (full persistence) - snapshot transient HashMaps/Buffers
+
+  // into auto-stable arrays in preupgrade and rebuild in postupgrade. Verified on
+
+  // a local replica that the runtime auto-saves non-transient vars AND runs hooks.
+
+  // ============================================================================
+
+  var st_arcadeSubmitPaid : [(Text, Principal)] = [];
+  var st_games : [(Text, Bool)] = [];
+  var st_officialGames : [(Text, Bool)] = [];
+  var st_gameMetadata : [(Text, { name : Text; description : Text; category : Text; createdBy : Address; createdAt : Nat64 })] = [];
+  var st_gameModerators : [(Text, [Address])] = [];
+  var st_rulesByGame : [(Text, [Ruleset])] = [];
+  var st_minBetByGame : [(Text, Nat)] = [];
+  var st_lastMinBetUpdate : [(Text, Nat64)] = [];
+  var st_moderators : [(Address, Moderator)] = [];
+  var st_gamers : [(Address, Gamer)] = [];
+  var st_gamerProfileMeta : [(Address, Text)] = [];
+  var st_disputes : [(ChallengeId, Dispute)] = [];
+  var st_penalties : [(Address, Penalty)] = [];
+  var st_tournaments : [(TournamentId, TournamentInfo)] = [];
+  var st_tournamentParticipants : [(TournamentId, [Address])] = [];
+  var st_tournamentActives : [(TournamentId, [Address])] = [];
+  var st_tournamentHosts : [(TournamentId, Address)] = [];
+  var st_tournamentBracket : [(TournamentId, [Address])] = [];
+  var st_tournamentWinners : [(TournamentId, [Address])] = [];
+  var st_tournamentChildEscrows : [(TournamentId, [ChallengeId])] = [];
+  var st_tournamentRefunds : [(TournamentId, [TournamentRefundLog])] = [];
+  var st_moderatorActions : [(TournamentId, [ModeratorActionLog])] = [];
+  var st_teams : [(TeamId, TeamInfo)] = [];
+  var st_teamMembers : [(TeamId, [Address])] = [];
+  var st_teamWinSplits : [(TeamId, [TeamMemberSplit])] = [];
+  var st_teamInvitations : [(Address, [TeamInvitation])] = [];
+  var st_playerTeams : [(Address, TeamId)] = [];
+  var st_teamTournaments : [(TeamId, [TournamentId])] = [];
+  var st_tournamentWinningTeam : [(TournamentId, TeamId)] = [];
+  var st_challenges : [(ChallengeId, ChallengeInfo)] = [];
+  var st_challengeParticipants : [(ChallengeId, [Address])] = [];
+  var st_rooms : [(RoomId, RoomInfo)] = [];
+  var st_roomChallenges : [(RoomId, [ChallengeId])] = [];
+  var st_roomChallengeInfo : [(ChallengeId, RoomChallengeInfo)] = [];
+  var st_roomPlayerStats : [(Text, RoomPlayerStats)] = [];
+  var st_playerRoomStats : [(Address, [RoomId])] = [];
+  var st_roomLeaderboard : [(Address, RoomLeaderboardEntry)] = [];
+  var st_treasuryTransactions : [(Text, TreasuryTransaction)] = [];
+  var st_supportedTokens : [(Text, TokenInfo)] = [];
+  var st_videoEvidences : [(ChallengeId, [VideoEvidence])] = [];
+  var st_challengeFunding : [(ChallengeId, { challengerFunded : Bool; opponentFunded : Bool })] = [];
+  var st_tournamentPayments : [(TournamentId, [Address])] = [];
+  var st_settlementsT : [(TournamentId, Settlement)] = [];
+  var st_settlementsCh : [(ChallengeId, Settlement)] = [];
+  var st_hostEarnings : [(Address, Nat)] = [];
+  var st_tournamentRounds : [(TournamentId, [[ChallengeId]])] = [];
+  var st_tournamentSeeds : [(TournamentId, [(Address, Nat)])] = [];
+  var st_tournamentBracketPositions : [(TournamentId, [(Address, ?ChallengeId, ?Address)])] = [];
+  var st_tournamentBracketSeeds : [(TournamentId, [(Address, Nat)])] = [];
+  var st_tournamentBracketProgression : [(TournamentId, [(Nat, Nat, Nat)])] = [];
+  var st_treasuryTransactionList : [TreasuryTransaction] = [];
+
+  system func preupgrade() {
+    st_arcadeSubmitPaid := Iter.toArray(arcadeSubmitPaid.entries());
+    st_games := Iter.toArray(games.entries());
+    st_officialGames := Iter.toArray(officialGames.entries());
+    st_gameMetadata := Iter.toArray(gameMetadata.entries());
+    st_gameModerators := Iter.toArray(gameModerators.entries());
+    st_rulesByGame := Iter.toArray(rulesByGame.entries());
+    st_minBetByGame := Iter.toArray(minBetByGame.entries());
+    st_lastMinBetUpdate := Iter.toArray(lastMinBetUpdate.entries());
+    st_moderators := Iter.toArray(moderators.entries());
+    st_gamers := Iter.toArray(gamers.entries());
+    st_gamerProfileMeta := Iter.toArray(gamerProfileMeta.entries());
+    st_disputes := Iter.toArray(disputes.entries());
+    st_penalties := Iter.toArray(penalties.entries());
+    st_tournaments := Iter.toArray(tournaments.entries());
+    st_tournamentParticipants := Iter.toArray(tournamentParticipants.entries());
+    st_tournamentActives := Iter.toArray(tournamentActives.entries());
+    st_tournamentHosts := Iter.toArray(tournamentHosts.entries());
+    st_tournamentBracket := Iter.toArray(tournamentBracket.entries());
+    st_tournamentWinners := Iter.toArray(tournamentWinners.entries());
+    st_tournamentChildEscrows := Iter.toArray(tournamentChildEscrows.entries());
+    st_tournamentRefunds := Iter.toArray(tournamentRefunds.entries());
+    st_moderatorActions := Iter.toArray(moderatorActions.entries());
+    st_teams := Iter.toArray(teams.entries());
+    st_teamMembers := Iter.toArray(teamMembers.entries());
+    st_teamWinSplits := Iter.toArray(teamWinSplits.entries());
+    st_teamInvitations := Iter.toArray(teamInvitations.entries());
+    st_playerTeams := Iter.toArray(playerTeams.entries());
+    st_teamTournaments := Iter.toArray(teamTournaments.entries());
+    st_tournamentWinningTeam := Iter.toArray(tournamentWinningTeam.entries());
+    st_challenges := Iter.toArray(challenges.entries());
+    st_challengeParticipants := Iter.toArray(challengeParticipants.entries());
+    st_rooms := Iter.toArray(rooms.entries());
+    st_roomChallenges := Iter.toArray(roomChallenges.entries());
+    st_roomChallengeInfo := Iter.toArray(roomChallengeInfo.entries());
+    st_roomPlayerStats := Iter.toArray(roomPlayerStats.entries());
+    st_playerRoomStats := Iter.toArray(playerRoomStats.entries());
+    st_roomLeaderboard := Iter.toArray(roomLeaderboard.entries());
+    st_treasuryTransactions := Iter.toArray(treasuryTransactions.entries());
+    st_supportedTokens := Iter.toArray(supportedTokens.entries());
+    st_videoEvidences := Iter.toArray(videoEvidences.entries());
+    st_challengeFunding := Iter.toArray(challengeFunding.entries());
+    st_tournamentPayments := Iter.toArray(tournamentPayments.entries());
+    st_settlementsT := Iter.toArray(settlementsT.entries());
+    st_settlementsCh := Iter.toArray(settlementsCh.entries());
+    st_hostEarnings := Iter.toArray(hostEarnings.entries());
+    st_tournamentRounds := Iter.toArray(tournamentRounds.entries());
+    st_tournamentSeeds := Iter.toArray(tournamentSeeds.entries());
+    st_tournamentBracketPositions := Iter.toArray(tournamentBracketPositions.entries());
+    st_tournamentBracketSeeds := Iter.toArray(tournamentBracketSeeds.entries());
+    st_tournamentBracketProgression := Iter.toArray(tournamentBracketProgression.entries());
+    st_treasuryTransactionList := Buffer.toArray<TreasuryTransaction>(treasuryTransactionList);
+  };
+
+  system func postupgrade() {
+    let fr_arcadeSubmitPaid = HashMap.HashMap<Text, Principal>(st_arcadeSubmitPaid.size(), Text.equal, Text.hash);
+    for ((k, v) in st_arcadeSubmitPaid.vals()) { fr_arcadeSubmitPaid.put(k, v) };
+    arcadeSubmitPaid := fr_arcadeSubmitPaid;
+    let fr_games = HashMap.HashMap<Text, Bool>(st_games.size(), Text.equal, Text.hash);
+    for ((k, v) in st_games.vals()) { fr_games.put(k, v) };
+    games := fr_games;
+    let fr_officialGames = HashMap.HashMap<Text, Bool>(st_officialGames.size(), Text.equal, Text.hash);
+    for ((k, v) in st_officialGames.vals()) { fr_officialGames.put(k, v) };
+    officialGames := fr_officialGames;
+    let fr_gameMetadata = HashMap.HashMap<Text, { name : Text; description : Text; category : Text; createdBy : Address; createdAt : Nat64 }>(st_gameMetadata.size(), Text.equal, Text.hash);
+    for ((k, v) in st_gameMetadata.vals()) { fr_gameMetadata.put(k, v) };
+    gameMetadata := fr_gameMetadata;
+    let fr_gameModerators = HashMap.HashMap<Text, [Address]>(st_gameModerators.size(), Text.equal, Text.hash);
+    for ((k, v) in st_gameModerators.vals()) { fr_gameModerators.put(k, v) };
+    gameModerators := fr_gameModerators;
+    let fr_rulesByGame = HashMap.HashMap<Text, [Ruleset]>(st_rulesByGame.size(), Text.equal, Text.hash);
+    for ((k, v) in st_rulesByGame.vals()) { fr_rulesByGame.put(k, v) };
+    rulesByGame := fr_rulesByGame;
+    let fr_minBetByGame = HashMap.HashMap<Text, Nat>(st_minBetByGame.size(), Text.equal, Text.hash);
+    for ((k, v) in st_minBetByGame.vals()) { fr_minBetByGame.put(k, v) };
+    minBetByGame := fr_minBetByGame;
+    let fr_lastMinBetUpdate = HashMap.HashMap<Text, Nat64>(st_lastMinBetUpdate.size(), Text.equal, Text.hash);
+    for ((k, v) in st_lastMinBetUpdate.vals()) { fr_lastMinBetUpdate.put(k, v) };
+    lastMinBetUpdate := fr_lastMinBetUpdate;
+    let fr_moderators = HashMap.HashMap<Address, Moderator>(st_moderators.size(), Text.equal, Text.hash);
+    for ((k, v) in st_moderators.vals()) { fr_moderators.put(k, v) };
+    moderators := fr_moderators;
+    let fr_gamers = HashMap.HashMap<Address, Gamer>(st_gamers.size(), Text.equal, Text.hash);
+    for ((k, v) in st_gamers.vals()) { fr_gamers.put(k, v) };
+    gamers := fr_gamers;
+    let fr_gamerProfileMeta = HashMap.HashMap<Address, Text>(st_gamerProfileMeta.size(), Text.equal, Text.hash);
+    for ((k, v) in st_gamerProfileMeta.vals()) { fr_gamerProfileMeta.put(k, v) };
+    gamerProfileMeta := fr_gamerProfileMeta;
+    let fr_disputes = HashMap.HashMap<ChallengeId, Dispute>(st_disputes.size(), Text.equal, Text.hash);
+    for ((k, v) in st_disputes.vals()) { fr_disputes.put(k, v) };
+    disputes := fr_disputes;
+    let fr_penalties = HashMap.HashMap<Address, Penalty>(st_penalties.size(), Text.equal, Text.hash);
+    for ((k, v) in st_penalties.vals()) { fr_penalties.put(k, v) };
+    penalties := fr_penalties;
+    let fr_tournaments = HashMap.HashMap<TournamentId, TournamentInfo>(st_tournaments.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournaments.vals()) { fr_tournaments.put(k, v) };
+    tournaments := fr_tournaments;
+    let fr_tournamentParticipants = HashMap.HashMap<TournamentId, [Address]>(st_tournamentParticipants.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentParticipants.vals()) { fr_tournamentParticipants.put(k, v) };
+    tournamentParticipants := fr_tournamentParticipants;
+    let fr_tournamentActives = HashMap.HashMap<TournamentId, [Address]>(st_tournamentActives.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentActives.vals()) { fr_tournamentActives.put(k, v) };
+    tournamentActives := fr_tournamentActives;
+    let fr_tournamentHosts = HashMap.HashMap<TournamentId, Address>(st_tournamentHosts.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentHosts.vals()) { fr_tournamentHosts.put(k, v) };
+    tournamentHosts := fr_tournamentHosts;
+    let fr_tournamentBracket = HashMap.HashMap<TournamentId, [Address]>(st_tournamentBracket.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentBracket.vals()) { fr_tournamentBracket.put(k, v) };
+    tournamentBracket := fr_tournamentBracket;
+    let fr_tournamentWinners = HashMap.HashMap<TournamentId, [Address]>(st_tournamentWinners.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentWinners.vals()) { fr_tournamentWinners.put(k, v) };
+    tournamentWinners := fr_tournamentWinners;
+    let fr_tournamentChildEscrows = HashMap.HashMap<TournamentId, [ChallengeId]>(st_tournamentChildEscrows.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentChildEscrows.vals()) { fr_tournamentChildEscrows.put(k, v) };
+    tournamentChildEscrows := fr_tournamentChildEscrows;
+    let fr_tournamentRefunds = HashMap.HashMap<TournamentId, [TournamentRefundLog]>(st_tournamentRefunds.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentRefunds.vals()) { fr_tournamentRefunds.put(k, v) };
+    tournamentRefunds := fr_tournamentRefunds;
+    let fr_moderatorActions = HashMap.HashMap<TournamentId, [ModeratorActionLog]>(st_moderatorActions.size(), Text.equal, Text.hash);
+    for ((k, v) in st_moderatorActions.vals()) { fr_moderatorActions.put(k, v) };
+    moderatorActions := fr_moderatorActions;
+    let fr_teams = HashMap.HashMap<TeamId, TeamInfo>(st_teams.size(), Text.equal, Text.hash);
+    for ((k, v) in st_teams.vals()) { fr_teams.put(k, v) };
+    teams := fr_teams;
+    let fr_teamMembers = HashMap.HashMap<TeamId, [Address]>(st_teamMembers.size(), Text.equal, Text.hash);
+    for ((k, v) in st_teamMembers.vals()) { fr_teamMembers.put(k, v) };
+    teamMembers := fr_teamMembers;
+    let fr_teamWinSplits = HashMap.HashMap<TeamId, [TeamMemberSplit]>(st_teamWinSplits.size(), Text.equal, Text.hash);
+    for ((k, v) in st_teamWinSplits.vals()) { fr_teamWinSplits.put(k, v) };
+    teamWinSplits := fr_teamWinSplits;
+    let fr_teamInvitations = HashMap.HashMap<Address, [TeamInvitation]>(st_teamInvitations.size(), Text.equal, Text.hash);
+    for ((k, v) in st_teamInvitations.vals()) { fr_teamInvitations.put(k, v) };
+    teamInvitations := fr_teamInvitations;
+    let fr_playerTeams = HashMap.HashMap<Address, TeamId>(st_playerTeams.size(), Text.equal, Text.hash);
+    for ((k, v) in st_playerTeams.vals()) { fr_playerTeams.put(k, v) };
+    playerTeams := fr_playerTeams;
+    let fr_teamTournaments = HashMap.HashMap<TeamId, [TournamentId]>(st_teamTournaments.size(), Text.equal, Text.hash);
+    for ((k, v) in st_teamTournaments.vals()) { fr_teamTournaments.put(k, v) };
+    teamTournaments := fr_teamTournaments;
+    let fr_tournamentWinningTeam = HashMap.HashMap<TournamentId, TeamId>(st_tournamentWinningTeam.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentWinningTeam.vals()) { fr_tournamentWinningTeam.put(k, v) };
+    tournamentWinningTeam := fr_tournamentWinningTeam;
+    let fr_challenges = HashMap.HashMap<ChallengeId, ChallengeInfo>(st_challenges.size(), Text.equal, Text.hash);
+    for ((k, v) in st_challenges.vals()) { fr_challenges.put(k, v) };
+    challenges := fr_challenges;
+    let fr_challengeParticipants = HashMap.HashMap<ChallengeId, [Address]>(st_challengeParticipants.size(), Text.equal, Text.hash);
+    for ((k, v) in st_challengeParticipants.vals()) { fr_challengeParticipants.put(k, v) };
+    challengeParticipants := fr_challengeParticipants;
+    let fr_rooms = HashMap.HashMap<RoomId, RoomInfo>(st_rooms.size(), Text.equal, Text.hash);
+    for ((k, v) in st_rooms.vals()) { fr_rooms.put(k, v) };
+    rooms := fr_rooms;
+    let fr_roomChallenges = HashMap.HashMap<RoomId, [ChallengeId]>(st_roomChallenges.size(), Text.equal, Text.hash);
+    for ((k, v) in st_roomChallenges.vals()) { fr_roomChallenges.put(k, v) };
+    roomChallenges := fr_roomChallenges;
+    let fr_roomChallengeInfo = HashMap.HashMap<ChallengeId, RoomChallengeInfo>(st_roomChallengeInfo.size(), Text.equal, Text.hash);
+    for ((k, v) in st_roomChallengeInfo.vals()) { fr_roomChallengeInfo.put(k, v) };
+    roomChallengeInfo := fr_roomChallengeInfo;
+    let fr_roomPlayerStats = HashMap.HashMap<Text, RoomPlayerStats>(st_roomPlayerStats.size(), Text.equal, Text.hash);
+    for ((k, v) in st_roomPlayerStats.vals()) { fr_roomPlayerStats.put(k, v) };
+    roomPlayerStats := fr_roomPlayerStats;
+    let fr_playerRoomStats = HashMap.HashMap<Address, [RoomId]>(st_playerRoomStats.size(), Text.equal, Text.hash);
+    for ((k, v) in st_playerRoomStats.vals()) { fr_playerRoomStats.put(k, v) };
+    playerRoomStats := fr_playerRoomStats;
+    let fr_roomLeaderboard = HashMap.HashMap<Address, RoomLeaderboardEntry>(st_roomLeaderboard.size(), Text.equal, Text.hash);
+    for ((k, v) in st_roomLeaderboard.vals()) { fr_roomLeaderboard.put(k, v) };
+    roomLeaderboard := fr_roomLeaderboard;
+    let fr_treasuryTransactions = HashMap.HashMap<Text, TreasuryTransaction>(st_treasuryTransactions.size(), Text.equal, Text.hash);
+    for ((k, v) in st_treasuryTransactions.vals()) { fr_treasuryTransactions.put(k, v) };
+    treasuryTransactions := fr_treasuryTransactions;
+    let fr_supportedTokens = HashMap.HashMap<Text, TokenInfo>(st_supportedTokens.size(), Text.equal, Text.hash);
+    for ((k, v) in st_supportedTokens.vals()) { fr_supportedTokens.put(k, v) };
+    supportedTokens := fr_supportedTokens;
+    let fr_videoEvidences = HashMap.HashMap<ChallengeId, [VideoEvidence]>(st_videoEvidences.size(), Text.equal, Text.hash);
+    for ((k, v) in st_videoEvidences.vals()) { fr_videoEvidences.put(k, v) };
+    videoEvidences := fr_videoEvidences;
+    let fr_challengeFunding = HashMap.HashMap<ChallengeId, { challengerFunded : Bool; opponentFunded : Bool }>(st_challengeFunding.size(), Text.equal, Text.hash);
+    for ((k, v) in st_challengeFunding.vals()) { fr_challengeFunding.put(k, v) };
+    challengeFunding := fr_challengeFunding;
+    let fr_tournamentPayments = HashMap.HashMap<TournamentId, [Address]>(st_tournamentPayments.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentPayments.vals()) { fr_tournamentPayments.put(k, v) };
+    tournamentPayments := fr_tournamentPayments;
+    let fr_settlementsT = HashMap.HashMap<TournamentId, Settlement>(st_settlementsT.size(), Text.equal, Text.hash);
+    for ((k, v) in st_settlementsT.vals()) { fr_settlementsT.put(k, v) };
+    settlementsT := fr_settlementsT;
+    let fr_settlementsCh = HashMap.HashMap<ChallengeId, Settlement>(st_settlementsCh.size(), Text.equal, Text.hash);
+    for ((k, v) in st_settlementsCh.vals()) { fr_settlementsCh.put(k, v) };
+    settlementsCh := fr_settlementsCh;
+    let fr_hostEarnings = HashMap.HashMap<Address, Nat>(st_hostEarnings.size(), Text.equal, Text.hash);
+    for ((k, v) in st_hostEarnings.vals()) { fr_hostEarnings.put(k, v) };
+    hostEarnings := fr_hostEarnings;
+    let fr_tournamentRounds = HashMap.HashMap<TournamentId, [[ChallengeId]]>(st_tournamentRounds.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentRounds.vals()) { fr_tournamentRounds.put(k, v) };
+    tournamentRounds := fr_tournamentRounds;
+    let fr_tournamentSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(st_tournamentSeeds.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentSeeds.vals()) { fr_tournamentSeeds.put(k, v) };
+    tournamentSeeds := fr_tournamentSeeds;
+    let fr_tournamentBracketPositions = HashMap.HashMap<TournamentId, [(Address, ?ChallengeId, ?Address)]>(st_tournamentBracketPositions.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentBracketPositions.vals()) { fr_tournamentBracketPositions.put(k, v) };
+    tournamentBracketPositions := fr_tournamentBracketPositions;
+    let fr_tournamentBracketSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(st_tournamentBracketSeeds.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentBracketSeeds.vals()) { fr_tournamentBracketSeeds.put(k, v) };
+    tournamentBracketSeeds := fr_tournamentBracketSeeds;
+    let fr_tournamentBracketProgression = HashMap.HashMap<TournamentId, [(Nat, Nat, Nat)]>(st_tournamentBracketProgression.size(), Text.equal, Text.hash);
+    for ((k, v) in st_tournamentBracketProgression.vals()) { fr_tournamentBracketProgression.put(k, v) };
+    tournamentBracketProgression := fr_tournamentBracketProgression;
+    treasuryTransactionList := Buffer.fromArray<TreasuryTransaction>(st_treasuryTransactionList);
+  };
 }
