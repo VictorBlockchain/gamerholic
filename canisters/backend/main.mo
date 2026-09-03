@@ -1333,6 +1333,9 @@ persistent actor Gamerholic {
   transient let roomCreatorPrincipal = HashMap.HashMap<Text, Principal>(256, Text.equal, Text.hash);
   /// Room-challenge seat principals (user Address → principal who joined with that seat).
   transient let roomSeatPrincipals = HashMap.HashMap<Text, [(Address, Principal)]>(1024, Text.equal, Text.hash);
+  /// Team member principals (TeamId → member Address → principal at create/invite-accept).
+  /// Needed so team prize splits can be paid to member play subaccounts on-chain.
+  transient let teamMemberPrincipals = HashMap.HashMap<TeamId, [(Address, Principal)]>(1024, Text.equal, Text.hash);
 
   // Rooms functionality data structures
   transient var rooms = HashMap.HashMap<RoomId, RoomInfo>(256, Text.equal, Text.hash);
@@ -1835,6 +1838,51 @@ persistent actor Gamerholic {
     if (c.player1score > c.player2score) { c.creator }
     else if (c.player2score > c.player1score) { c.opponent }
     else { "" }
+  };
+
+  /// Is `caller` one of the two heads-up participants (recorded principal or legacy
+  /// principal-shaped address)?
+  private func isChallengeParticipantCaller(c : ChallengeInfo, id : ChallengeId, caller : Principal) : Bool {
+    let asCreator = switch (challengeCreatorPrincipal.get(id)) {
+      case (?cp) { Principal.equal(cp, caller) };
+      case null { Principal.toText(caller) == c.creator };
+    };
+    if (asCreator) { return true };
+    let asOpponent = switch (challengeOpponentPrincipal.get(id)) {
+      case (?op) { Principal.equal(op, caller) };
+      case null { Principal.toText(caller) == c.opponent };
+    };
+    asOpponent
+  };
+
+  /// Is `caller` the recorded principal of the given seat (creator or opponent)?
+  private func isSeatCaller(c : ChallengeInfo, id : ChallengeId, seat : Address, caller : Principal) : Bool {
+    if (seat == c.creator) {
+      switch (challengeCreatorPrincipal.get(id)) {
+        case (?cp) { Principal.equal(cp, caller) };
+        case null { Principal.toText(caller) == c.creator };
+      }
+    } else if (seat == c.opponent) {
+      switch (challengeOpponentPrincipal.get(id)) {
+        case (?op) { Principal.equal(op, caller) };
+        case null { Principal.toText(caller) == c.opponent };
+      }
+    } else { false }
+  };
+
+  /// Principal of a team member — must have been recorded on-chain at create /
+  /// invite accept. Members without a record (pre-deploy teams) require an
+  /// admin-mediated payout via distributeTournamentPrizesNativeICP.
+  private func teamMemberPrincipalOf(teamId : TeamId, member : Address) : ?Principal {
+    switch (teamMemberPrincipals.get(teamId)) {
+      case null { null };
+      case (?xs) {
+        for ((addr, p) in xs.vals()) {
+          if (addr == member) { return ?p };
+        };
+        null
+      };
+    }
   };
 
   // ============================================================================
@@ -2430,6 +2478,151 @@ persistent actor Gamerholic {
     }
   };
 
+  /// Team-entry tournament payout: recorded host cut + platform/vault legs, then each
+  /// roster member's win-split bps of the winner pool. Members' principals come from
+  /// teamMemberPrincipals (recorded at create / invite accept) or principal-shaped
+  /// member addresses. Host (or admin) triggers after claimTournamentTeam.
+  public shared({ caller }) func distributeTournamentTeamNativeICP(
+    tournamentId : TournamentId,
+    winningTeamId : TeamId,
+    moderatorPrincipal : ?Principal,
+  ) : async { ok : Bool; err : Text; amounts : NativePayoutAmounts } {
+    let key = "tourney:" # tournamentId;
+    switch (nativePayoutDone.get(key)) {
+      case (?true) {
+        return { ok = false; err = "Already paid out"; amounts = emptyAmounts() };
+      };
+      case _ {};
+    };
+    switch (tournaments.get(tournamentId)) {
+      case null {
+        return { ok = false; err = "Tournament not found"; amounts = emptyAmounts() };
+      };
+      case (?t) {
+        if (not t.teamEntry) {
+          return { ok = false; err = "Not a team-entry tournament"; amounts = emptyAmounts() };
+        };
+        if (t.status != 2 and t.status != 3) {
+          return { ok = false; err = "Tournament not claimable"; amounts = emptyAmounts() };
+        };
+        if (not requireBetableSettled(tournamentId, t.betable, t.marketId)) {
+          return { ok = false; err = "Betable market not settled"; amounts = emptyAmounts() };
+        };
+        let hostOpt = tournamentCreatorPrincipal.get(tournamentId);
+        let isHost = switch (hostOpt) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { Principal.toText(caller) == t.creator };
+        };
+        if (not isAdminCaller(caller) and not isHost) {
+          return { ok = false; err = "Unauthorized — only tournament host or admin may pay out"; amounts = emptyAmounts() };
+        };
+        switch (teams.get(winningTeamId)) {
+          case null {
+            return { ok = false; err = "Winning team not found"; amounts = emptyAmounts() };
+          };
+          case (?team) {
+            if (not team.isActive) {
+              return { ok = false; err = "Winning team is not active"; amounts = emptyAmounts() };
+            };
+          };
+        };
+        let splits = getTeamSplits(winningTeamId);
+        if (splits.size() == 0 or teamSplitsTotal(splits) != 10000) {
+          return { ok = false; err = "Team splits must be allocated and total 100%"; amounts = emptyAmounts() };
+        };
+        // Resolve every >0 member share to a principal first — no partial payouts.
+        var winners : [(Principal, Nat)] = [];
+        for (s in splits.vals()) {
+          if (s.winSplitBps > 0) {
+            let mp = teamMemberPrincipalOf(winningTeamId, s.member);
+            switch (mp) {
+              case (?p) {
+                winners := Array.append(winners, [(p, s.winSplitBps)]);
+              };
+              case null {
+                return { ok = false; err = "No on-chain principal for team member — member must accept/refresh invite"; amounts = emptyAmounts() };
+              };
+            };
+          };
+        };
+        if (winners.size() == 0) {
+          return { ok = false; err = "No payable team members"; amounts = emptyAmounts() };
+        };
+
+        let ledger = icrc1LedgerActor();
+        let tournamentSub = subaccountForTournament(tournamentId);
+        let balance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?tournamentSub;
+        });
+        let fee : Nat = 10_000;
+        if (balance <= fee * 5) {
+          return { ok = false; err = "Insufficient prize pool balance"; amounts = emptyAmounts() };
+        };
+
+        // Host cut payee: recorded creator principal when known, else the caller
+        // (legacy host by creator text or admin). Text addresses are never parsed.
+        let hostPayee = switch (hostOpt) {
+          case (?hp) { hp };
+          case null { caller };
+        };
+
+        let hasMod = switch (moderatorPrincipal) { case (?_) true; case null false };
+        let bps = splitBps(true, hasMod, tournamentPlatformFeeBps);
+        let winnersPool = (balance * bps.winner) / 10000;
+        let hostAmt = (balance * bps.host) / 10000;
+        let modAmt = (balance * bps.mod) / 10000;
+        let platformAmt = (balance * bps.platform) / 10000;
+        let vaultAmt = (balance * bps.vault) / 10000;
+
+        var amounts = emptyAmounts();
+        var transfers : Nat = 0;
+
+        for ((wp, pctBps) in winners.vals()) {
+          let share = (winnersPool * pctBps) / 10000;
+          if (await payUserPlaySub(tournamentSub, wp, share, "Team prize: " # tournamentId)) {
+            amounts := {
+              amounts with
+              winner = amounts.winner + (if (share > fee) { share - fee } else { 0 })
+            };
+            transfers += 1;
+          };
+        };
+
+        if (await payUserPlaySub(tournamentSub, hostPayee, hostAmt, "Tournament host: " # tournamentId)) {
+          amounts := { amounts with host = if (hostAmt > fee) { hostAmt - fee } else { 0 } };
+          transfers += 1;
+        };
+
+        switch (moderatorPrincipal) {
+          case (?mp) {
+            if (await payUserPlaySub(tournamentSub, mp, modAmt, "Tournament mod: " # tournamentId)) {
+              amounts := { amounts with mod = if (modAmt > fee) { modAmt - fee } else { 0 } };
+              transfers += 1;
+            };
+          };
+          case null {};
+        };
+
+        if (await payPlatform(tournamentSub, platformAmt, "Tournament platform: " # tournamentId)) {
+          amounts := { amounts with platform = if (platformAmt > fee) { platformAmt - fee } else { 0 } };
+          transfers += 1;
+        };
+        if (await payCommunityVault(tournamentSub, vaultAmt, "Tournament vault: " # tournamentId)) {
+          amounts := { amounts with vault = if (vaultAmt > fee) { vaultAmt - fee } else { 0 } };
+          transfers += 1;
+        };
+
+        if (transfers > 0) { nativePayoutDone.put(key, true) };
+        {
+          ok = transfers > 0;
+          err = if (transfers > 0) { "" } else { "All transfers failed" };
+          amounts = amounts;
+        }
+      };
+    }
+  };
+
   // Room FFA table: winner + room host + optional mod + platform + vault
   public shared({ caller }) func distributeRoomChallengePrizeNativeICP(
     roomId : Text,
@@ -2514,6 +2707,145 @@ persistent actor Gamerholic {
         );
         if (r.ok) { nativePayoutDone.put(key, true) };
         r
+      };
+    }
+  };
+
+  /// Refund a cancelled heads-up challenge (status 0/6) to the principals that funded
+  /// its escrow (equal split). Only funders or admins may trigger; refunds are real
+  /// ledger legs to each funder's play subaccount. Sets the payout-done marker so a
+  /// cancelled challenge can never also be distributed as a prize.
+  public shared({ caller }) func refundCancelledChallenge(id : ChallengeId) : async { ok : Bool; err : Text } {
+    let key = "chal:" # id;
+    switch (nativePayoutDone.get(key)) {
+      case (?true) {
+        return { ok = false; err = "Already refunded / paid out" };
+      };
+      case _ {};
+    };
+    switch (challenges.get(id)) {
+      case null { { ok = false; err = "Challenge not found" } };
+      case (?c) {
+        if (c.status != 0 and c.status != 6) {
+          return { ok = false; err = "Challenge is not cancelled" };
+        };
+        let funders = switch (escrowFunders.get(key)) { case (?xs) xs; case null [] };
+        if (funders.size() == 0) {
+          return { ok = false; err = "No recorded funders for this challenge — admin manual handling required" };
+        };
+        var callerAllowed = isAdminCaller(caller);
+        if (not callerAllowed) {
+          for (f in funders.vals()) {
+            if (Principal.equal(f, caller)) { callerAllowed := true };
+          };
+        };
+        if (not callerAllowed) {
+          return { ok = false; err = "Unauthorized — only escrow funders or admin may refund" };
+        };
+        let ledger = icrc1LedgerActor();
+        let sub = subaccountForChallenge(id);
+        let balance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?sub;
+        });
+        let fee : Nat = 10_000;
+        if (balance <= fee) {
+          return { ok = false; err = "Nothing to refund (escrow empty)" };
+        };
+        let perShare = balance / funders.size();
+        var sent : Nat = 0;
+        for (f in funders.vals()) {
+          if (await payUserPlaySub(sub, f, perShare, "Refund cancelled challenge: " # id)) {
+            sent += 1;
+          };
+        };
+        if (sent == 0) {
+          return { ok = false; err = "Refund transfers failed" };
+        };
+        nativePayoutDone.put(key, true);
+        ignore recordTreasuryTransaction(
+          #Withdrawal,
+          "ICP",
+          perShare * funders.size(),
+          ?"challenge_escrow",
+          ?"players",
+          ?id,
+          null,
+          "Cancelled challenge escrow refund " # id
+        );
+        { ok = true; err = "" }
+      };
+    }
+  };
+
+  /// Refund a cancelled tournament (status 0) to the principals that funded its escrow
+  /// (equal split). Caller: a funder, the recorded host, or admin. Real ledger legs.
+  public shared({ caller }) func refundCancelledTournament(id : TournamentId) : async { ok : Bool; err : Text } {
+    let key = "tour:" # id;
+    switch (nativePayoutDone.get("tourney:" # id)) {
+      case (?true) {
+        return { ok = false; err = "Already paid out / refunded" };
+      };
+      case _ {};
+    };
+    switch (tournaments.get(id)) {
+      case null { { ok = false; err = "Tournament not found" } };
+      case (?t) {
+        if (t.status != 0) {
+          return { ok = false; err = "Tournament is not cancelled" };
+        };
+        let funders = switch (escrowFunders.get(key)) { case (?xs) xs; case null [] };
+        if (funders.size() == 0) {
+          return { ok = false; err = "No recorded funders for this tournament — admin manual handling required" };
+        };
+        var callerAllowed = isAdminCaller(caller);
+        if (not callerAllowed) {
+          for (f in funders.vals()) {
+            if (Principal.equal(f, caller)) { callerAllowed := true };
+          };
+        };
+        if (not callerAllowed) {
+          let hostOk = switch (tournamentCreatorPrincipal.get(id)) {
+            case (?hp) { Principal.equal(hp, caller) };
+            case null { Principal.toText(caller) == t.creator };
+          };
+          callerAllowed := hostOk;
+        };
+        if (not callerAllowed) {
+          return { ok = false; err = "Unauthorized — only escrow funders, the host, or admin may refund" };
+        };
+        let ledger = icrc1LedgerActor();
+        let sub = subaccountForTournament(id);
+        let balance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?sub;
+        });
+        let fee : Nat = 10_000;
+        if (balance <= fee) {
+          return { ok = false; err = "Nothing to refund (escrow empty)" };
+        };
+        let perShare = balance / funders.size();
+        var sent : Nat = 0;
+        for (f in funders.vals()) {
+          if (await payUserPlaySub(sub, f, perShare, "Refund cancelled tournament: " # id)) {
+            sent += 1;
+          };
+        };
+        if (sent == 0) {
+          return { ok = false; err = "Refund transfers failed" };
+        };
+        nativePayoutDone.put("tourney:" # id, true);
+        ignore recordTreasuryTransaction(
+          #Withdrawal,
+          "ICP",
+          perShare * funders.size(),
+          ?"tournament_escrow",
+          ?"players",
+          null,
+          ?id,
+          "Cancelled tournament escrow refund " # id
+        );
+        { ok = true; err = "" }
       };
     }
   };
@@ -4306,13 +4638,32 @@ persistent actor Gamerholic {
     }
   };
 
-  public func cancelTournament(id : TournamentId, _reason : Text) : async Bool {
-    switch (tournaments.remove(id)) { case (?_) true; case null false }
+  /// Host/admin cancels an open (status 1, not started) tournament. The record is kept
+  /// (status 0) so entry fees can still be refunded via refundCancelledTournament —
+  /// removing the record previously stranded escrow funds.
+  public shared({ caller }) func cancelTournament(id : TournamentId, _reason : Text) : async Bool {
+    switch (tournaments.get(id)) {
+      case null { false };
+      case (?t) {
+        if (t.status != 1) { return false }; // only open tournaments can be cancelled here
+        let hostOk = switch (tournamentCreatorPrincipal.get(id)) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { Principal.toText(caller) == t.creator };
+        };
+        if (not isAdminCaller(caller) and not hostOk) { return false };
+        tournaments.put(id, { t with status = 0; registrationOpen = false });
+        true
+      };
+    }
   };
-  public func cancelTournamentByMod(id : TournamentId, reason : Text) : async Bool {
+
+  /// Admin cancels any tournament (moderator console / cheat handling). Record kept so
+  /// escrow can be refunded or distributed afterwards.
+  public shared({ caller }) func cancelTournamentByMod(id : TournamentId, reason : Text) : async Bool {
     switch (tournaments.get(id)) {
       case null { false };
       case (?tournament) {
+        if (not isAdminCaller(caller)) { return false };
         // Get tournament participants for refunds
         let participants = switch (tournamentParticipants.get(id)) { 
           case (?xs) xs; 
@@ -4539,10 +4890,11 @@ persistent actor Gamerholic {
           return false; // Not yet eligible for auto-resolution
         };
         
-        // Cancel the challenge and refund any deposits
-        challenges.put(id, { challenge with status = 4 }); // Status 4 = cancelled
+        // Cancel the challenge (status 6 = cancelled — distinct from 4 = confirmed/settled).
+        // Actual escrow refunds are executed by refundCancelledChallenge (real ledger legs).
+        challenges.put(id, { challenge with status = 6 });
         
-        // Record treasury transaction for refund
+        // Record treasury transaction for the eventual refund
         let _txId = recordTreasuryTransaction(
           #Withdrawal,
           challenge.payToken,
@@ -4551,7 +4903,7 @@ persistent actor Gamerholic {
           ?challenge.creator,
           ?id,
           null,
-          "Auto-refund for expired challenge"
+          "Auto-cancel for expired challenge (refund via refundCancelledChallenge)"
         );
         
         true
@@ -4790,14 +5142,34 @@ persistent actor Gamerholic {
     computeSettlement(pot, effectiveRake)
   };
 
-  public func claimChallenge(id : ChallengeId, pot : Nat, winner : Address, serviceFee : Nat) : async Bool {
+  public shared({ caller }) func claimChallenge(id : ChallengeId, pot : Nat, winner : Address, serviceFee : Nat) : async Bool {
     switch (challenges.get(id)) {
       case null { return false };
       case (?c) {
         if (c.status != 4) { return false }; // Not confirmed
+        if (not c.scoreIsFinal) { return false };
         // Block prize claim until linked betable market is marked settled
         if (not requireBetableSettled(id, c.betable, c.marketId)) { return false };
-        
+        // Single-shot claim
+        switch (settlementsCh.get(id)) {
+          case (?s) { if (s.claimed) { return false } };
+          case null {};
+        };
+        // Winner must be the higher-score side of the confirmed match
+        if (winner != scoreWinnerAddress(c)) { return false };
+        // Caller must be the recorded winner seat (or admin / legacy principal-shaped seat)
+        let winnerAddr = scoreWinnerAddress(c);
+        let winnerOpt : ?Principal = if (winnerAddr == c.creator) {
+          challengeCreatorPrincipal.get(id)
+        } else {
+          challengeOpponentPrincipal.get(id)
+        };
+        let callerOk = switch (winnerOpt) {
+          case (?wp) { Principal.equal(wp, caller) };
+          case null { Principal.toText(caller) == winnerAddr };
+        };
+        if (not callerOk and not isAdminCaller(caller)) { return false };
+
         // Determine the loser for statistics update
         let participants = switch (challengeParticipants.get(id)) {
           case (?parts) parts;
@@ -4813,10 +5185,18 @@ persistent actor Gamerholic {
         
         if (loser == "") { return false }; // Could not determine loser
         
+        // Do not trust a client pot above what the escrow actually holds.
+        let ledger = icrc1LedgerActor();
+        let escrowBalance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?subaccountForChallenge(id);
+        });
+        let usePot = if (pot > escrowBalance) { escrowBalance } else { pot };
+        
         // Update gamer statistics before processing settlement
         updateGamerStatistics(winner, loser, c.gameType, c.entryFee);
         
-        let settlement = await computeGamerSettlement(pot, winner);
+        let settlement = await computeGamerSettlement(usePot, winner);
         
         // Update earnings tracking for heads-up challenge
         updateGamerEarnings(winner, false, true, settlement.pot, c.payToken); // Winner earnings
@@ -4849,8 +5229,9 @@ persistent actor Gamerholic {
         let cyclesFromRake = (settlement.rake * 60) / 100;
         let _ = await allocateCycles(Principal.fromActor(Gamerholic), id, cyclesFromRake);
         
-        settlementsCh.put(id, { settlement with winner = winner });
-        challenges.put(id, { c with status = 5 });
+        settlementsCh.put(id, { settlement with winner = winner; claimed = true });
+        // Claim does NOT flip status (4 = confirmed); the native distribute engine and
+        // mirror consume this state. Money moves via distributeChallengePrizeNativeICP.
         true
       }
     }
@@ -5820,7 +6201,7 @@ persistent actor Gamerholic {
     }
   };
 
-  public func claimTournament(id : TournamentId, pot : Nat, winner : Address, serviceFee : Nat) : async Bool {
+  public shared({ caller }) func claimTournament(id : TournamentId, pot : Nat, winner : Address, serviceFee : Nat) : async Bool {
     switch (tournaments.get(id)) {
       case null { return false };
       case (?t) {
@@ -5829,10 +6210,39 @@ persistent actor Gamerholic {
         if (t.status != 2 and t.status != 3) { return false }; // live completed or claimable
         // Block prize claim until betable market is marked settled
         if (not requireBetableSettled(id, t.betable, t.marketId)) { return false };
-        let settlement = computeSettlement(pot, platformFeeRate);
+        // Single-shot claim (mirrors the team path)
+        switch (settlementsT.get(id)) {
+          case (?s) { if (s.claimed) { return false } };
+          case null {};
+        };
+        // Auth: recorded host principal or a joined player or admin (legacy: creator text)
+        let hostOpt = tournamentCreatorPrincipal.get(id);
+        let isHost = switch (hostOpt) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { Principal.toText(caller) == t.creator };
+        };
+        let isPlayer = hasJoined(id, caller) or hasPrincipalIn("tour:" # id, caller);
+        if (not isAdminCaller(caller) and not isHost and not isPlayer) { return false };
+        // Winner must be a registered participant of this tournament
+        let participants = switch (tournamentParticipants.get(id)) { case (?xs) xs; case null [] };
+        if (participants.size() == 0) { return false };
+        var foundWinner = false;
+        for (p in participants.vals()) {
+          if (p == winner) { foundWinner := true };
+        };
+        if (not foundWinner and not isAdminCaller(caller)) { return false };
+        // Do not trust a client pot above the actual escrow balance.
+        let ledger = icrc1LedgerActor();
+        let escrowBalance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?subaccountForTournament(id);
+        });
+        let usePot = if (pot > escrowBalance) { escrowBalance } else { pot };
+
+        let settlement = computeSettlement(usePot, platformFeeRate);
         // Host fee from tournament hostFeeBps applied on pot before platform rake path
-        let hostCut = (pot * t.hostFeeBps) / 10000;
-        let afterHost = if (pot > hostCut) { pot - hostCut } else { 0 };
+        let hostCut = (usePot * t.hostFeeBps) / 10000;
+        let afterHost = if (usePot > hostCut) { usePot - hostCut } else { 0 };
         // platformFeeRate is kept in sync with tournamentPlatformFeeBps (whole %)
         let settlement2 = computeSettlement(afterHost, platformFeeRate);
         
@@ -5862,6 +6272,7 @@ persistent actor Gamerholic {
         ignore txId1;
         ignore txId2;
         ignore serviceFee;
+        ignore settlement;
         
         // Allocate cycles from rake (60% of rake goes to cycles)
         let cyclesFromRake = (settlement2.rake * 60) / 100;
@@ -5883,8 +6294,8 @@ persistent actor Gamerholic {
         
         // Update losses for all participants who paid entry fees
         switch (tournamentParticipants.get(id)) {
-          case (?participants) {
-            for (participant in participants.vals()) {
+          case (?allParticipants) {
+            for (participant in allParticipants.vals()) {
               if (participant != winner) {
                 updateGamerEarnings(participant, true, false, t.entryFee, t.payToken); // Participant losses (entry fee)
                 
@@ -5952,7 +6363,7 @@ persistent actor Gamerholic {
   };
 
   /// Claim team tournament: host cut + platform rake, then each roster member gets their win-split % of the team pool.
-  public func claimTournamentTeam(
+  public shared({ caller }) func claimTournamentTeam(
     id : TournamentId,
     pot : Nat,
     winningTeamId : TeamId,
@@ -5968,16 +6379,35 @@ persistent actor Gamerholic {
           case (?s) { if (s.claimed) { return false } };
           case null {};
         };
+        // Auth: recorded host principal or admin (legacy: creator text match)
+        let hostOpt = tournamentCreatorPrincipal.get(id);
+        let isHost = switch (hostOpt) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { Principal.toText(caller) == t.creator };
+        };
+        if (not isAdminCaller(caller) and not isHost) { return false };
+        // Winning team must exist and be active
         switch (teams.get(winningTeamId)) {
           case null { return false };
-          case (?_) {};
+          case (?team) {
+            if (not team.isActive) { return false };
+          };
         };
         let splits = getTeamSplits(winningTeamId);
         let totalBps = teamSplitsTotal(splits);
         if (totalBps != 10000) { return false }; // must be fully allocated
+        if (splits.size() == 0) { return false };
 
-        let hostCut = (pot * t.hostFeeBps) / 10000;
-        let afterHost = if (pot > hostCut) { pot - hostCut } else { 0 };
+        // Do not trust a client pot above the actual escrow balance.
+        let ledger = icrc1LedgerActor();
+        let escrowBalance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?subaccountForTournament(id);
+        });
+        let usePot = if (pot > escrowBalance) { escrowBalance } else { pot };
+
+        let hostCut = (usePot * t.hostFeeBps) / 10000;
+        let afterHost = if (usePot > hostCut) { usePot - hostCut } else { 0 };
         let rake = (afterHost * tournamentPlatformFeeBps) / 10000;
         let teamPrize = if (afterHost > rake) { afterHost - rake } else { 0 };
 
@@ -7097,7 +7527,7 @@ persistent actor Gamerholic {
     }
   };
 
-  public func createTeam(creator : Address, name : Text, avatar : Text, description : Text, gameSpecialties : [Text]) : async ?TeamId {
+  public shared({ caller }) func createTeam(creator : Address, name : Text, avatar : Text, description : Text, gameSpecialties : [Text]) : async ?TeamId {
     // Check if player is already in a team
     switch (playerTeams.get(creator)) {
       case (?_) { return null }; // Already in a team
@@ -7128,6 +7558,8 @@ persistent actor Gamerholic {
     teamWinSplits.put(teamId, [{ member = creator; winSplitBps = 10000 }]);
     playerTeams.put(creator, teamId);
     teamTournaments.put(teamId, []);
+    // Record captain principal (team prize payout payee)
+    teamMemberPrincipals.put(teamId, [(creator, caller)]);
     
     ?teamId
   };
@@ -7184,12 +7616,14 @@ persistent actor Gamerholic {
     true
   };
 
-  public func respondToTeamInvitation(invitee : Address, teamId : TeamId, accept : Bool) : async Bool {
+  public shared({ caller }) func respondToTeamInvitation(invitee : Address, teamId : TeamId, accept : Bool) : async Bool {
     switch (teamInvitations.get(invitee)) {
       case null { return false };
       case (?invitations) {
         var found = false;
         var updatedInvitations : [TeamInvitation] = [];
+        // Guards against double-processing duplicate pending invites in one call.
+        var alreadySeated = switch (playerTeams.get(invitee)) { case (?t) { t == teamId }; case null { false } };
         
         for (invitation in invitations.vals()) {
           if (invitation.teamId == teamId and invitation.invitee == invitee and invitation.status == #Pending) {
@@ -7199,6 +7633,9 @@ persistent actor Gamerholic {
             if (now > invitation.expiresAt) {
               // Invitation expired
               updatedInvitations := Array.append(updatedInvitations, [{ invitation with status = #Expired }]);
+            } else if (accept and alreadySeated) {
+              // Duplicate accept of the same team — reject the extra pending invite
+              updatedInvitations := Array.append(updatedInvitations, [{ invitation with status = #Rejected }]);
             } else if (accept) {
               // Accept invitation
               updatedInvitations := Array.append(updatedInvitations, [{ invitation with status = #Accepted }]);
@@ -7237,6 +7674,10 @@ persistent actor Gamerholic {
                     };
                   };
                   teamWinSplits.put(teamId, newSplits);
+                  // Record accepted member principal (team prize payout payee) + seat flag
+                  let curM = switch (teamMemberPrincipals.get(teamId)) { case (?xs) xs; case null [] };
+                  teamMemberPrincipals.put(teamId, Array.append(curM, [(invitee, caller)]));
+                  alreadySeated := true;
                 };
                 case null {};
               };
@@ -7385,26 +7826,21 @@ persistent actor Gamerholic {
   };
 
   /// Creator cancels an open (unaccepted) challenge — refunds escrow if any.
-  public func cancelChallenge(id : ChallengeId, _reason : Text) : async Bool {
+  /// Creator (or admin) cancels an open, unaccepted challenge (1 seat). Record kept at
+  /// status 0 so the escrow can be refunded via refundCancelledChallenge.
+  public shared({ caller }) func cancelChallenge(id : ChallengeId, _reason : Text) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
+        // Only the creator cancels their own open (1 seat) challenge
+        let creatorOk = switch (challengeCreatorPrincipal.get(id)) {
+          case (?cp) { Principal.equal(cp, caller) };
+          case null { Principal.toText(caller) == c.creator };
+        };
+        if (not creatorOk and not isAdminCaller(caller)) { return false };
         // Only open challenges that have not been accepted (1 seat)
         if (c.status != 1) { return false };
         if (c.currentParticipants >= 2) { return false };
-        // Refund any on-canister balance to creator (escrow / entry)
-        if (c.contractBalance > 0) {
-          ignore recordTreasuryTransaction(
-            #Withdrawal,
-            c.payToken,
-            c.contractBalance,
-            ?"treasury",
-            ?c.creator,
-            ?id,
-            null,
-            "Open challenge cancel refund " # id
-          );
-        };
         challenges.put(id, {
           c with
           status = 0;
@@ -7420,14 +7856,15 @@ persistent actor Gamerholic {
 
   /// Step 1: player requests mutual cancel (standalone only — tournament == "")
   /// Requires both seats filled (status 2/3) — not open/invite.
-  public func requestMutualCancel(id : ChallengeId, who : Address, _serviceFee : Nat) : async Bool {
+  public shared({ caller }) func requestMutualCancel(id : ChallengeId, who : Address, _serviceFee : Nat) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
         if (c.tournament != "") { return false };
         if (c.status != 2 and c.status != 3) { return false };
         if (c.currentParticipants < 2) { return false };
-        if (who != c.creator and who != c.opponent) { return false };
+        // Caller must be a participant requesting for their own seat
+        if (not isSeatCaller(c, id, who, caller) and not isAdminCaller(caller)) { return false };
         if (c.cancelRequester != "") { return false };
         let now = Nat64.fromNat(Int.abs(Time.now()));
         challenges.put(id, {
@@ -7440,11 +7877,12 @@ persistent actor Gamerholic {
     }
   };
 
-  public func withdrawMutualCancel(id : ChallengeId, who : Address) : async Bool {
+  public shared({ caller }) func withdrawMutualCancel(id : ChallengeId, who : Address) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
         if (c.cancelRequester != who) { return false };
+        if (not isSeatCaller(c, id, who, caller) and not isAdminCaller(caller)) { return false };
         challenges.put(id, {
           c with
           cancelRequester = ("" : Address);
@@ -7455,25 +7893,16 @@ persistent actor Gamerholic {
     }
   };
 
-  /// Step 2: other player accepts → status 6 cancelled
-  public func acceptMutualCancel(id : ChallengeId, who : Address) : async Bool {
+  /// Step 2: other player accepts → status 6 cancelled (refund via refundCancelledChallenge)
+  public shared({ caller }) func acceptMutualCancel(id : ChallengeId, who : Address) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
         if (c.cancelRequester == "") { return false };
         if (who == c.cancelRequester) { return false };
-        if (who != c.creator and who != c.opponent) { return false };
+        // Caller must be the other participant accepting for their own seat
+        if (not isSeatCaller(c, id, who, caller) and not isAdminCaller(caller)) { return false };
         if (c.tournament != "") { return false };
-        ignore recordTreasuryTransaction(
-          #Withdrawal,
-          c.payToken,
-          c.contractBalance,
-          ?"treasury",
-          ?who,
-          ?id,
-          null,
-          "Mutual cancellation refund for challenge " # id
-        );
         challenges.put(id, {
           c with
           status = 6;
@@ -7486,13 +7915,13 @@ persistent actor Gamerholic {
   };
 
   /// Non-requester disputes cancel when either score > 0 — video proof required
-  public func disputeMutualCancel(id : ChallengeId, who : Address, videoProof : Text, reason : Text) : async Bool {
+  public shared({ caller }) func disputeMutualCancel(id : ChallengeId, who : Address, videoProof : Text, reason : Text) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
         if (c.cancelRequester == "") { return false };
         if (who == c.cancelRequester) { return false };
-        if (who != c.creator and who != c.opponent) { return false };
+        if (not isSeatCaller(c, id, who, caller) and not isAdminCaller(caller)) { return false };
         if (c.player1score == 0 and c.player2score == 0) { return false };
         if (videoProof == "") { return false };
         challenges.put(id, {
@@ -7697,6 +8126,30 @@ persistent actor Gamerholic {
           };
         };
         
+        // Mirror the dispute ruling into the challenge so the majority winner can claim
+        // via distributeChallengePrizeNativeICP (status 4 + scoreIsFinal + seat principal).
+        switch (nativePayoutDone.get("chal:" # challengeId)) {
+          case (?_ignoreDone) {};
+          case null {
+            switch (challenges.get(challengeId)) {
+              case (?ch) {
+                if (ch.status == 4 or ch.status == 5) {
+                  if (winningAddress == ch.creator) {
+                    challenges.put(challengeId, {
+                      ch with player1score = 1; player2score = 0; status = 4; scoreIsFinal = true;
+                    });
+                  } else if (winningAddress == ch.opponent) {
+                    challenges.put(challengeId, {
+                      ch with player1score = 0; player2score = 1; status = 4; scoreIsFinal = true;
+                    });
+                  };
+                };
+              };
+              case null {};
+            };
+          };
+        };
+
         // Mark dispute as resolved
         let updatedDispute = { dispute with status = #Resolved };
         disputes.put(challengeId, updatedDispute);

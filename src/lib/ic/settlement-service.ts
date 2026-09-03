@@ -304,6 +304,25 @@ export async function distributeTournamentPrize(opts: {
   );
 }
 
+/** Team-entry tournament payout — member win-splits resolved on-chain. */
+export async function distributeTournamentTeamPrize(opts: {
+  tournamentId: string;
+  winningTeamId: string;
+  moderatorPrincipal?: string | null;
+  identity?: Identity | null;
+}): Promise<{ ok: boolean; err: string; amounts: PayoutAmounts }> {
+  return callPayout(
+    "distributeTournamentTeamNativeICP",
+    (a) =>
+      a.distributeTournamentTeamNativeICP(
+        opts.tournamentId,
+        opts.winningTeamId,
+        optPrincipal(opts.moderatorPrincipal),
+      ),
+    opts.identity,
+  );
+}
+
 export async function distributeRoomGamePrize(opts: {
   roomId: string;
   challengeId: string;

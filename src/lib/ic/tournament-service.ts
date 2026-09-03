@@ -395,12 +395,32 @@ export async function claimTournamentTeam(
     await markTournamentBetableSettled(tournamentId, t.hostUsername, true, identity);
   }
 
-  return actor.claimTournamentTeam(
+  const claimed = await actor.claimTournamentTeam(
     tournamentId,
     icpToE8s(potIcp),
     winningTeamId,
     BigInt(0),
   );
+  if (!claimed) return false;
+
+  // Native ICP team payout: host cut + platform + vault, then member win-splits
+  // from teamWinSplits resolved on-chain (host identity triggers).
+  if (potIcp > 0) {
+    try {
+      const { distributeTournamentTeamPrize } = await import("./settlement-service");
+      const r = await distributeTournamentTeamPrize({
+        tournamentId,
+        winningTeamId,
+        identity,
+      });
+      if (!r.ok && !/already paid/i.test(r.err)) {
+        console.warn("[tournament] native team distribute", r.err);
+      }
+    } catch (e) {
+      console.warn("[tournament] native team distribute", e);
+    }
+  }
+  return true;
 }
 
 export async function claimTournamentSolo(

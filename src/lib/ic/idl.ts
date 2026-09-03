@@ -590,6 +590,36 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
       ],
       [],
     ),
+    /** Team-entry tournament payout: host cut + platform/vault + member win-splits. */
+    distributeTournamentTeamNativeICP: I.Func(
+      [TournamentId, I.Text, I.Opt(I.Principal)],
+      [
+        I.Record({
+          ok: I.Bool,
+          err: I.Text,
+          amounts: I.Record({
+            winner: I.Nat,
+            host: I.Nat,
+            mod: I.Nat,
+            platform: I.Nat,
+            vault: I.Nat,
+          }),
+        }),
+      ],
+      [],
+    ),
+    /** Refund a cancelled challenge escrow to its funders (real ledger legs). */
+    refundCancelledChallenge: I.Func(
+      [ChallengeId],
+      [I.Record({ ok: I.Bool, err: I.Text })],
+      [],
+    ),
+    /** Refund a cancelled tournament escrow to its funders (real ledger legs). */
+    refundCancelledTournament: I.Func(
+      [TournamentId],
+      [I.Record({ ok: I.Bool, err: I.Text })],
+      [],
+    ),
     markBetableSettled: I.Func([I.Text, Address, I.Bool], [I.Bool], []),
     isBetableSettled: I.Func([I.Text], [I.Bool], ["query"]),
     upsertGamer: I.Func([Address, I.Text, I.Text], [], []),
