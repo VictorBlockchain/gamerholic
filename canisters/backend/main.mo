@@ -1309,6 +1309,31 @@ persistent actor Gamerholic {
   /// entityId (tournament or challenge) → betable market settled flag (claim gate)
   transient let betableSettledByEntity = HashMap.HashMap<Text, Bool>(64, Text.equal, Text.hash);
 
+  // ── Payout authorization registries (security hardening) ────────────────
+  // Native-ICP payouts move real e8s out of escrow subaccounts. Every payout is
+  // authorized against principals captured from msg.caller at the time a user
+  // created / joined / funded an entity (never from client-supplied address
+  // strings, which may be usernames). Key conventions:
+  //   "chal:" <challengeId>   → funders of a heads-up challenge escrow
+  //   "tour:" <tournamentId>  → funders of a tournament escrow
+  //   "room:" <roomId>        → funders of a room escrow (room subaccount)
+  // Registry maps are transient (reset on upgrade); payouts of entities created
+  // after this deploy are fully bound; pre-deploy entities fall back to
+  // admin-mediated payouts (see distribute* hardening).
+  transient let escrowFunders = HashMap.HashMap<Text, [Principal]>(2048, Text.equal, Text.hash);
+  /// Principals that joined a tournament (captured at joinTournament, msg.caller).
+  transient let tournamentJoinedPrincipals = HashMap.HashMap<Text, [Principal]>(2048, Text.equal, Text.hash);
+  /// Host principal captured at tournament create (msg.caller). Authoritative host-cut payee.
+  transient let tournamentCreatorPrincipal = HashMap.HashMap<Text, Principal>(256, Text.equal, Text.hash);
+  /// Player principals captured at heads-up create/join (msg.caller). Seat → principal
+  /// so the winner (higher score side) is provable on-chain.
+  transient let challengeCreatorPrincipal = HashMap.HashMap<Text, Principal>(1024, Text.equal, Text.hash);
+  transient let challengeOpponentPrincipal = HashMap.HashMap<Text, Principal>(1024, Text.equal, Text.hash);
+  /// Room host principal captured at room create (msg.caller). Authoritative room host-cut payee.
+  transient let roomCreatorPrincipal = HashMap.HashMap<Text, Principal>(256, Text.equal, Text.hash);
+  /// Room-challenge seat principals (user Address → principal who joined with that seat).
+  transient let roomSeatPrincipals = HashMap.HashMap<Text, [(Address, Principal)]>(1024, Text.equal, Text.hash);
+
   // Rooms functionality data structures
   transient var rooms = HashMap.HashMap<RoomId, RoomInfo>(256, Text.equal, Text.hash);
   transient var roomChallenges = HashMap.HashMap<RoomId, [ChallengeId]>(256, Text.equal, Text.hash);
@@ -1724,6 +1749,95 @@ persistent actor Gamerholic {
   };
   
   // ============================================================================
+  // PAYOUT AUTHORIZATION HELPERS
+  // ============================================================================
+
+  private func addUniquePrincipal(key : Text, p : Principal) {
+    let cur = switch (escrowFunders.get(key)) { case (?xs) xs; case null [] };
+    var found = false;
+    for (x in cur.vals()) { if (Principal.equal(x, p)) { found := true } };
+    if (not found) {
+      escrowFunders.put(key, Array.append(cur, [p]));
+    };
+  };
+
+  private func hasPrincipalIn(key : Text, p : Principal) : Bool {
+    switch (escrowFunders.get(key)) {
+      case (?xs) {
+        for (x in xs.vals()) { if (Principal.equal(x, p)) { return true } };
+        false
+      };
+      case null false;
+    }
+  };
+
+  private func addUniqueJoined(key : Text, p : Principal) {
+    let cur = switch (tournamentJoinedPrincipals.get(key)) { case (?xs) xs; case null [] };
+    var found = false;
+    for (x in cur.vals()) { if (Principal.equal(x, p)) { found := true } };
+    if (not found) {
+      tournamentJoinedPrincipals.put(key, Array.append(cur, [p]));
+    };
+  };
+
+  private func hasJoined(key : Text, p : Principal) : Bool {
+    switch (tournamentJoinedPrincipals.get(key)) {
+      case (?xs) {
+        for (x in xs.vals()) { if (Principal.equal(x, p)) { return true } };
+        false
+      };
+      case null false;
+    }
+  };
+
+  /// Record the principal that took a room seat (joinRoomChallenge, msg.caller).
+  private func recordRoomSeat(challengeId : Text, user : Address, p : Principal) {
+    let key = "rchal:" # challengeId;
+    let cur = switch (roomSeatPrincipals.get(key)) { case (?xs) xs; case null [] };
+    var updated = cur;
+    var found = false;
+    for (i in Iter.range(0, cur.size() - 1)) {
+      if (cur[i].0 == user) {
+        let next = Array.tabulate<(Address, Principal)>(cur.size(), func(j) {
+          if (j == i) { (user, p) } else { cur[j] }
+        });
+        updated := next;
+        found := true;
+      };
+    };
+    if (not found) {
+      updated := Array.append(cur, [(user, p)]);
+    };
+    roomSeatPrincipals.put(key, updated);
+  };
+
+  /// Principal recorded for a room-challenge seat address ("" when unknown).
+  private func roomSeatPrincipal(challengeId : Text, user : Address) : ?Principal {
+    let key = "rchal:" # challengeId;
+    switch (roomSeatPrincipals.get(key)) {
+      case null null;
+      case (?xs) {
+        for ((addr, p) in xs.vals()) {
+          if (addr == user) { return ?p };
+        };
+        null
+      };
+    }
+  };
+
+  private func isAdminCaller(caller : Principal) : Bool {
+    hasAdminFlag(Principal.toText(caller))
+  };
+
+  /// Winner of a settled heads-up match by score side convention: player1 = creator, player2 = opponent.
+  /// Returns "" when scores are equal (draw — no valid winner).
+  private func scoreWinnerAddress(c : ChallengeInfo) : Address {
+    if (c.player1score > c.player2score) { c.creator }
+    else if (c.player2score > c.player1score) { c.opponent }
+    else { "" }
+  };
+
+  // ============================================================================
   // NATIVE ICP ENTRY FEE DEBIT FUNCTIONS
   // ============================================================================
   
@@ -1757,7 +1871,7 @@ persistent actor Gamerholic {
     
     switch (result) {
       case (#Ok(_)) {
-        // Mark challenge as funded
+        // Mark challenge as funded + record the funding principal for payout authorization
         challengeFunding.put(challengeId, { 
           challengerFunded = true; 
           opponentFunded = switch (challengeFunding.get(challengeId)) { 
@@ -1765,6 +1879,7 @@ persistent actor Gamerholic {
             case null false 
           } 
         });
+        addUniquePrincipal("chal:" # challengeId, caller);
         return true;
       };
       case (#Err(_)) {
@@ -1803,6 +1918,8 @@ persistent actor Gamerholic {
     
     switch (result) {
       case (#Ok(_)) {
+        // Record the funding principal for payout authorization
+        addUniquePrincipal("tour:" # tournamentId, caller);
         return true;
       };
       case (#Err(_)) {
@@ -1841,6 +1958,8 @@ persistent actor Gamerholic {
     
     switch (result) {
       case (#Ok(_)) {
+        // Record the funding principal for room payout authorization (room subaccount shared by challenges)
+        addUniquePrincipal("room:" # roomId, caller);
         return true;
       };
       case (#Err(_)) {
@@ -2107,41 +2226,6 @@ persistent actor Gamerholic {
     winnerPrincipal : Principal,
     moderatorPrincipal : ?Principal,
   ) : async { ok : Bool; err : Text; amount : Nat; amounts : NativePayoutAmounts } {
-    if (not hasAdminFlag(Principal.toText(caller))) {
-        // Winner, moderator, or any authenticated user may trigger once score is final
-        if (caller != winnerPrincipal) {
-          switch (moderatorPrincipal) {
-            case (?mp) {
-              if (caller != mp) {
-                // still allow if challenge is claimable (status 4)
-                switch (challenges.get(challengeId)) {
-                  case (?c) {
-                    if (c.status != 4 and c.status != 5) {
-                      return { ok = false; err = "Unauthorized"; amount = 0; amounts = emptyAmounts() };
-                    };
-                  };
-                  case null {
-                    return { ok = false; err = "Challenge not found"; amount = 0; amounts = emptyAmounts() };
-                  };
-                };
-              };
-            };
-            case null {
-              switch (challenges.get(challengeId)) {
-                case (?c) {
-                  if (c.status != 4 and c.status != 5) {
-                    return { ok = false; err = "Unauthorized"; amount = 0; amounts = emptyAmounts() };
-                  };
-                };
-                case null {
-                  return { ok = false; err = "Challenge not found"; amount = 0; amounts = emptyAmounts() };
-                };
-              };
-            };
-          };
-        };
-    };
-
     let key = "chal:" # challengeId;
     switch (nativePayoutDone.get(key)) {
       case (?true) {
@@ -2150,24 +2234,68 @@ persistent actor Gamerholic {
       case _ {};
     };
 
-    let ledger = icrc1LedgerActor();
-    let challengeSub = subaccountForChallenge(challengeId);
-    let balance = await ledger.icrc1_balance_of({
-      owner = Principal.fromActor(Gamerholic);
-      subaccount = ?challengeSub;
-    });
+    switch (challenges.get(challengeId)) {
+      case null {
+        return { ok = false; err = "Challenge not found"; amount = 0; amounts = emptyAmounts() };
+      };
+      case (?c) {
+        // Only a settled, score-final match may pay (status 4 = confirmed/settled).
+        if (c.status != 4 or not c.scoreIsFinal) {
+          return { ok = false; err = "Score not final / challenge not settled"; amount = 0; amounts = emptyAmounts() };
+        };
+        // Betable claim gate — the linked market must be resolved first.
+        if (not requireBetableSettled(challengeId, c.betable, c.marketId)) {
+          return { ok = false; err = "Betable market not settled"; amount = 0; amounts = emptyAmounts() };
+        };
+        // Winner is the higher score side (player1 = creator, player2 = opponent). Draws pay nothing.
+        let winnerAddr = scoreWinnerAddress(c);
+        if (winnerAddr == "") {
+          return { ok = false; err = "Tie score — no winner to pay"; amount = 0; amounts = emptyAmounts() };
+        };
+        // Resolve the winning side's principal (recorded at create/join from msg.caller).
+        let winnerOpt : ?Principal =
+          if (winnerAddr == c.creator) {
+            challengeCreatorPrincipal.get(challengeId)
+          } else {
+            challengeOpponentPrincipal.get(challengeId)
+          };
+        let winnerOk =
+          switch (winnerOpt) {
+            case (?wp) { Principal.equal(wp, winnerPrincipal) };
+            case null {
+              // Legacy challenge created before principal capture: the winning side's
+              // stored address must itself be this principal's text.
+              Principal.toText(winnerPrincipal) == winnerAddr
+            };
+          };
+        if (not winnerOk) {
+          return { ok = false; err = "Winner principal does not match recorded match winner"; amount = 0; amounts = emptyAmounts() };
+        };
+        // Self-claim only: the winner pays out to their own play subaccount.
+        if (not Principal.equal(caller, winnerPrincipal) and not isAdminCaller(caller)) {
+          return { ok = false; err = "Unauthorized — only the match winner or admin may pay out"; amount = 0; amounts = emptyAmounts() };
+        };
 
-    let r = await distributeEscrowNative(
-      challengeSub,
-      challengeId,
-      balance,
-      winnerPrincipal,
-      null, // no host on pure 1v1
-      moderatorPrincipal,
-      headsUpPlatformFeeBps,
-    );
-    if (r.ok) { nativePayoutDone.put(key, true) };
-    { ok = r.ok; err = r.err; amount = r.amounts.winner; amounts = r.amounts }
+        let ledger = icrc1LedgerActor();
+        let challengeSub = subaccountForChallenge(challengeId);
+        let balance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?challengeSub;
+        });
+
+        let r = await distributeEscrowNative(
+          challengeSub,
+          challengeId,
+          balance,
+          winnerPrincipal,
+          null, // no host on pure 1v1
+          moderatorPrincipal,
+          headsUpPlatformFeeBps,
+        );
+        if (r.ok) { nativePayoutDone.put(key, true) };
+        { ok = r.ok; err = r.err; amount = r.amounts.winner; amounts = r.amounts }
+      };
+    }
   };
 
   // Tournament: winners + host + optional mod + platform + vault
@@ -2177,21 +2305,6 @@ persistent actor Gamerholic {
     hostPrincipal : Principal,
     moderatorPrincipal : ?Principal,
   ) : async { ok : Bool; err : Text; transfers : Nat; amounts : NativePayoutAmounts } {
-    if (not hasAdminFlag(Principal.toText(caller))) {
-        if (caller != hostPrincipal) {
-          switch (tournaments.get(tournamentId)) {
-            case (?t) {
-              if (t.status != 2 and t.status != 3) {
-                return { ok = false; err = "Unauthorized"; transfers = 0; amounts = emptyAmounts() };
-              };
-            };
-            case null {
-              return { ok = false; err = "Tournament not found"; transfers = 0; amounts = emptyAmounts() };
-            };
-          };
-        };
-    };
-
     let key = "tourney:" # tournamentId;
     switch (nativePayoutDone.get(key)) {
       case (?true) {
@@ -2200,65 +2313,121 @@ persistent actor Gamerholic {
       case _ {};
     };
 
-    let ledger = icrc1LedgerActor();
-    let tournamentSub = subaccountForTournament(tournamentId);
-    let balance = await ledger.icrc1_balance_of({
-      owner = Principal.fromActor(Gamerholic);
-      subaccount = ?tournamentSub;
-    });
-    let fee : Nat = 10_000;
-    if (balance <= fee * 5) {
-      return { ok = false; err = "Insufficient prize pool balance"; transfers = 0; amounts = emptyAmounts() };
-    };
-
-    let hasMod = switch (moderatorPrincipal) { case (?_) true; case null false };
-    let bps = splitBps(true, hasMod, tournamentPlatformFeeBps);
-    let winnersPool = (balance * bps.winner) / 10000;
-    let hostAmt = (balance * bps.host) / 10000;
-    let modAmt = (balance * bps.mod) / 10000;
-    let platformAmt = (balance * bps.platform) / 10000;
-    let vaultAmt = (balance * bps.vault) / 10000;
-
-    var amounts = emptyAmounts();
-    var transfers : Nat = 0;
-
-    for ((wp, pctBps) in winners.vals()) {
-      let share = (winnersPool * pctBps) / 10000;
-      if (await payUserPlaySub(tournamentSub, wp, share, "Tournament prize: " # tournamentId)) {
-        amounts := {
-          amounts with
-          winner = amounts.winner + (if (share > fee) { share - fee } else { 0 })
-        };
-        transfers += 1;
+    switch (tournaments.get(tournamentId)) {
+      case null {
+        return { ok = false; err = "Tournament not found"; transfers = 0; amounts = emptyAmounts() };
       };
-    };
+      case (?t) {
+        if (t.status != 2 and t.status != 3) {
+          return { ok = false; err = "Tournament not claimable"; transfers = 0; amounts = emptyAmounts() };
+        };
+        // Betable claim gate — linked market must be resolved first.
+        if (not requireBetableSettled(tournamentId, t.betable, t.marketId)) {
+          return { ok = false; err = "Betable market not settled"; transfers = 0; amounts = emptyAmounts() };
+        };
 
-    if (await payUserPlaySub(tournamentSub, hostPrincipal, hostAmt, "Tournament host: " # tournamentId)) {
-      amounts := { amounts with host = if (hostAmt > fee) { hostAmt - fee } else { 0 } };
-      transfers += 1;
-    };
+        // Authorize the caller: admin | recorded host (msg.caller at create) | a recorded
+        // player (joined or funded). Legacy tournaments without a recorded host principal
+        // fall back to the stored creator text when it is principal-shaped.
+        let hostOpt = tournamentCreatorPrincipal.get(tournamentId);
+        let isHost = switch (hostOpt) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { Principal.toText(caller) == t.creator };
+        };
+        let isPlayer = hasJoined(tournamentId, caller) or hasPrincipalIn("tour:" # tournamentId, caller);
+        if (not isAdminCaller(caller) and not isHost and not isPlayer) {
+          return { ok = false; err = "Unauthorized — only tournament host, a joined player, or admin may pay out"; transfers = 0; amounts = emptyAmounts() };
+        };
 
-    switch (moderatorPrincipal) {
-      case (?mp) {
-        if (await payUserPlaySub(tournamentSub, mp, modAmt, "Tournament mod: " # tournamentId)) {
-          amounts := { amounts with mod = if (modAmt > fee) { modAmt - fee } else { 0 } };
+        // Winners must be real participants (joined or funded) of this tournament, except
+        // for admin-mediated payouts. Bound total split bps to 10000.
+        if (winners.size() == 0) {
+          return { ok = false; err = "No winners specified"; transfers = 0; amounts = emptyAmounts() };
+        };
+        var totalBps : Nat = 0;
+        for ((_, pctBps) in winners.vals()) {
+          if (pctBps > 10000) {
+            return { ok = false; err = "Winner split exceeds 100%"; transfers = 0; amounts = emptyAmounts() };
+          };
+          totalBps += pctBps;
+        };
+        if (totalBps > 10000) {
+          return { ok = false; err = "Winner splits exceed 100%"; transfers = 0; amounts = emptyAmounts() };
+        };
+        if (not isAdminCaller(caller)) {
+          for ((wp, _) in winners.vals()) {
+            let isWinner = hasJoined(tournamentId, wp) or hasPrincipalIn("tour:" # tournamentId, wp) or Principal.equal(wp, caller);
+            if (not isWinner) {
+              return { ok = false; err = "Winner is not a tournament participant"; transfers = 0; amounts = emptyAmounts() };
+            };
+          };
+        };
+
+        let ledger = icrc1LedgerActor();
+        let tournamentSub = subaccountForTournament(tournamentId);
+        let balance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?tournamentSub;
+        });
+        let fee : Nat = 10_000;
+        if (balance <= fee * 5) {
+          return { ok = false; err = "Insufficient prize pool balance"; transfers = 0; amounts = emptyAmounts() };
+        };
+
+        // Host cut payee: recorded creator principal when known, else caller-supplied host
+        // (legacy tournaments). Prevents username→winner fallbacks diverting the host cut.
+        let hostPayee = switch (hostOpt) { case (?hp) { hp }; case null { hostPrincipal } };
+
+        let hasMod = switch (moderatorPrincipal) { case (?_) true; case null false };
+        let bps = splitBps(true, hasMod, tournamentPlatformFeeBps);
+        let winnersPool = (balance * bps.winner) / 10000;
+        let hostAmt = (balance * bps.host) / 10000;
+        let modAmt = (balance * bps.mod) / 10000;
+        let platformAmt = (balance * bps.platform) / 10000;
+        let vaultAmt = (balance * bps.vault) / 10000;
+
+        var amounts = emptyAmounts();
+        var transfers : Nat = 0;
+
+        for ((wp, pctBps) in winners.vals()) {
+          let share = (winnersPool * pctBps) / 10000;
+          if (await payUserPlaySub(tournamentSub, wp, share, "Tournament prize: " # tournamentId)) {
+            amounts := {
+              amounts with
+              winner = amounts.winner + (if (share > fee) { share - fee } else { 0 })
+            };
+            transfers += 1;
+          };
+        };
+
+        if (await payUserPlaySub(tournamentSub, hostPayee, hostAmt, "Tournament host: " # tournamentId)) {
+          amounts := { amounts with host = if (hostAmt > fee) { hostAmt - fee } else { 0 } };
           transfers += 1;
         };
+
+        switch (moderatorPrincipal) {
+          case (?mp) {
+            if (await payUserPlaySub(tournamentSub, mp, modAmt, "Tournament mod: " # tournamentId)) {
+              amounts := { amounts with mod = if (modAmt > fee) { modAmt - fee } else { 0 } };
+              transfers += 1;
+            };
+          };
+          case null {};
+        };
+
+        if (await payPlatform(tournamentSub, platformAmt, "Tournament platform: " # tournamentId)) {
+          amounts := { amounts with platform = if (platformAmt > fee) { platformAmt - fee } else { 0 } };
+          transfers += 1;
+        };
+        if (await payCommunityVault(tournamentSub, vaultAmt, "Tournament vault: " # tournamentId)) {
+          amounts := { amounts with vault = if (vaultAmt > fee) { vaultAmt - fee } else { 0 } };
+          transfers += 1;
+        };
+
+        if (transfers > 0) { nativePayoutDone.put(key, true) };
+        { ok = transfers > 0; err = if (transfers > 0) { "" } else { "All transfers failed" }; transfers = transfers; amounts = amounts }
       };
-      case null {};
-    };
-
-    if (await payPlatform(tournamentSub, platformAmt, "Tournament platform: " # tournamentId)) {
-      amounts := { amounts with platform = if (platformAmt > fee) { platformAmt - fee } else { 0 } };
-      transfers += 1;
-    };
-    if (await payCommunityVault(tournamentSub, vaultAmt, "Tournament vault: " # tournamentId)) {
-      amounts := { amounts with vault = if (vaultAmt > fee) { vaultAmt - fee } else { 0 } };
-      transfers += 1;
-    };
-
-    if (transfers > 0) { nativePayoutDone.put(key, true) };
-    { ok = transfers > 0; err = if (transfers > 0) { "" } else { "All transfers failed" }; transfers = transfers; amounts = amounts }
+    }
   };
 
   // Room FFA table: winner + room host + optional mod + platform + vault
@@ -2269,23 +2438,6 @@ persistent actor Gamerholic {
     hostPrincipal : Principal,
     moderatorPrincipal : ?Principal,
   ) : async { ok : Bool; err : Text; amounts : NativePayoutAmounts } {
-    if (not hasAdminFlag(Principal.toText(caller))) {
-        if (caller != hostPrincipal and caller != winnerPrincipal) {
-          // allow game host (challenge creator) by address match is handled on FE;
-          // on-chain allow when challenge is settled (status 3)
-          switch (roomChallengeInfo.get(challengeId)) {
-            case (?chal) {
-              if (chal.status != 3) {
-                return { ok = false; err = "Unauthorized"; amounts = emptyAmounts() };
-              };
-            };
-            case null {
-              return { ok = false; err = "Room game not found"; amounts = emptyAmounts() };
-            };
-          };
-        };
-    };
-
     let key = "room:" # challengeId;
     switch (nativePayoutDone.get(key)) {
       case (?true) {
@@ -2294,24 +2446,76 @@ persistent actor Gamerholic {
       case _ {};
     };
 
-    let ledger = icrc1LedgerActor();
-    let roomSub = subaccountForRoom(roomId);
-    let balance = await ledger.icrc1_balance_of({
-      owner = Principal.fromActor(Gamerholic);
-      subaccount = ?roomSub;
-    });
+    switch (roomChallengeInfo.get(challengeId)) {
+      case null {
+        return { ok = false; err = "Room game not found"; amounts = emptyAmounts() };
+      };
+      case (?chal) {
+        // Challenge must belong to the given room escrow.
+        let belongs = switch (roomChallenges.get(roomId)) {
+          case (?ids) {
+            var okIds = false;
+            for (cid in ids.vals()) { if (cid == challengeId) { okIds := true } };
+            okIds
+          };
+          case null false;
+        };
+        if (not belongs) {
+          return { ok = false; err = "Challenge does not belong to room"; amounts = emptyAmounts() };
+        };
+        // Winner recorded on-chain (status 3 = settled) and the claimant must be the
+        // principal that took the winning seat (recorded at joinRoomChallenge).
+        if (chal.status != 3 or chal.winner == "") {
+          return { ok = false; err = "Room game not settled"; amounts = emptyAmounts() };
+        };
+        let seatOpt = roomSeatPrincipal(challengeId, chal.winner);
+        let winnerOk = switch (seatOpt) {
+          case (?sp) { Principal.equal(sp, winnerPrincipal) };
+          case null {
+            // Legacy room challenge without seat capture: winner must at least be a
+            // funder of this room and claim themselves.
+            Principal.equal(caller, winnerPrincipal) and hasPrincipalIn("room:" # roomId, winnerPrincipal)
+          };
+        };
+        if (not winnerOk) {
+          return { ok = false; err = "Winner principal does not match the recorded room winner"; amounts = emptyAmounts() };
+        };
+        if (not Principal.equal(caller, winnerPrincipal) and not isAdminCaller(caller)) {
+          return { ok = false; err = "Unauthorized — only the room winner or admin may claim"; amounts = emptyAmounts() };
+        };
 
-    let r = await distributeEscrowNative(
-      roomSub,
-      challengeId,
-      balance,
-      winnerPrincipal,
-      ?hostPrincipal,
-      moderatorPrincipal,
-      tournamentPlatformFeeBps,
-    );
-    if (r.ok) { nativePayoutDone.put(key, true) };
-    r
+        // Room host cut payee: recorded room creator principal when known, else legacy param.
+        let hostPayee = switch (roomCreatorPrincipal.get(roomId)) {
+          case (?rp) { rp };
+          case null { hostPrincipal };
+        };
+
+        let ledger = icrc1LedgerActor();
+        let roomSub = subaccountForRoom(roomId);
+        let balance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?roomSub;
+        });
+        // The room escrow subaccount is shared by every table in the room. Cap this
+        // table's distribution to its own booked pot (sum of seated buy-ins) so other
+        // tables' buy-ins are not swept. If the table was under-funded (free seats),
+        // distribute whatever actually remains.
+        let bookedPot = chal.prizePool;
+        let payoutBalance = if (balance > bookedPot) { bookedPot } else { balance };
+
+        let r = await distributeEscrowNative(
+          roomSub,
+          challengeId,
+          payoutBalance,
+          winnerPrincipal,
+          ?hostPayee,
+          moderatorPrincipal,
+          tournamentPlatformFeeBps,
+        );
+        if (r.ok) { nativePayoutDone.put(key, true) };
+        r
+      };
+    }
   };
 
   /// Arcade claim: move ICP from arcade game escrow subaccount → user play subaccount.
@@ -3702,12 +3906,12 @@ persistent actor Gamerholic {
   public query func getPenalty(a : Address) : async ?Penalty { penalties.get(a) };
 
   // Tournaments
-  public func createTournament(creator : Address, entryFee : Nat, payToken : Text, maxParticipants : Nat, xftToJoin : Nat, isFFA : Bool, gameType : Text, metadata : Text) : async TournamentId {
+  public shared({ caller }) func createTournament(creator : Address, entryFee : Nat, payToken : Text, maxParticipants : Nat, xftToJoin : Nat, isFFA : Bool, gameType : Text, metadata : Text) : async TournamentId {
     await createTournamentEx(creator, entryFee, payToken, maxParticipants, xftToJoin, isFFA, gameType, metadata, gameType, "PC", 0, false, "", 200, false, "")
   };
 
   /// Extended tournament create: title, console, schedule (ns), betable, marketId, hostFeeBps, teamEntry, streamUrl
-  public func createTournamentEx(
+  public shared({ caller }) func createTournamentEx(
     creator : Address,
     entryFee : Nat,
     payToken : Text,
@@ -3727,7 +3931,8 @@ persistent actor Gamerholic {
   ) : async TournamentId {
     let id : TournamentId = "tour-" # Nat.toText(Int.abs(Time.now()));
     let now = Nat64.fromNat(Int.abs(Time.now()));
-    let deadline = if (scheduledAt > now) { scheduledAt + 86400 * 7 } else { now + 86400 * 30 };
+    // Deadline must be nanoseconds to match the rest of the clock usage (fix: seconds were added to ns).
+    let deadline = if (scheduledAt > now) { scheduledAt + 604_800_000_000_000 } else { now + 2_592_000_000_000_000 };
     let feeBps = if (hostFeeBps > 1000) { 1000 } else { hostFeeBps };
     let info : TournamentInfo = {
       creator = creator;
@@ -3755,12 +3960,15 @@ persistent actor Gamerholic {
     };
     tournaments.put(id, info);
     tournamentHosts.put(id, creator);
+    tournamentCreatorPrincipal.put(id, caller); // authoritative host principal for payouts
     tournamentParticipants.put(id, []);
     tournamentActives.put(id, []);
     id
   };
 
-  public func setTournamentBetable(id : TournamentId, who : Address, betable : Bool, marketId : Text) : async Bool {
+  /// Internal (caller-agnostic) link writer — auth is enforced by the entry
+  /// points that call it (createTournamentBetableMarket / setTournamentBetable).
+  private func setTournamentBetableInternal(id : TournamentId, who : Address, betable : Bool, marketId : Text) : Bool {
     switch (tournaments.get(id)) {
       case null { false };
       case (?t) {
@@ -3780,6 +3988,10 @@ persistent actor Gamerholic {
         true
       };
     }
+  };
+
+  public func setTournamentBetable(id : TournamentId, who : Address, betable : Bool, marketId : Text) : async Bool {
+    setTournamentBetableInternal(id, who, betable, marketId)
   };
 
   public query func getBackendPrincipal() : async Text {
@@ -3839,7 +4051,7 @@ persistent actor Gamerholic {
   };
 
   /// Host opens Esports market: GH canister creates on Betable as operator; host Betable principal is market.creator.
-  public shared({ caller = _ }) func createTournamentBetableMarket(
+  public shared({ caller }) func createTournamentBetableMarket(
     tournamentId : TournamentId,
     who : Address,
     betableHostPrincipal : Text,
@@ -3859,6 +4071,13 @@ persistent actor Gamerholic {
       case null { return "" };
       case (?t) {
         if (t.creator != who) { return "" };
+        // Auth: recorded host principal (msg.caller at create) or admin. Legacy
+        // tournaments created before principal capture keep the text check above.
+        let hostOk = switch (tournamentCreatorPrincipal.get(tournamentId)) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { true }; // legacy — creator-text check above already passed
+        };
+        if (not isAdminCaller(caller) and not hostOk) { return "" };
         if (outcomes.size() < 2) { return "" };
         if (Text.size(betableHostPrincipal) < 10) { return "" };
         let hostP = Principal.fromText(betableHostPrincipal);
@@ -3913,7 +4132,7 @@ persistent actor Gamerholic {
             ?subBlob,
           );
           if (Text.size(marketId) == 0) { return "" };
-          let linked = await setTournamentBetable(tournamentId, who, true, marketId);
+          let linked = setTournamentBetableInternal(tournamentId, who, true, marketId);
           if (not linked) { return "" };
           marketId
         } catch (_) {
@@ -4039,7 +4258,7 @@ persistent actor Gamerholic {
     }
   };
 
-  public func joinTournament(id : TournamentId, player : Address) : async Bool {
+  public shared({ caller }) func joinTournament(id : TournamentId, player : Address) : async Bool {
     switch (tournaments.get(id)) {
       case null { return false };
       case (?tournament) {
@@ -4063,6 +4282,8 @@ persistent actor Gamerholic {
         
         let updated = Array.append<Address>(current, [player]);
         tournamentParticipants.put(id, updated);
+        // Record the joining principal (payout authorization for winners)
+        addUniqueJoined(id, caller);
         true
       }
     }
@@ -4161,12 +4382,12 @@ persistent actor Gamerholic {
   };
 
   // Challenges
-  public func createHeadsUpChallenge(creator : Address, challengeType : Nat, opponent : Address, gameType : Text, tournamentId : TournamentId, payToken : Text, metadata : Text) : async ChallengeId {
+  public shared({ caller }) func createHeadsUpChallenge(creator : Address, challengeType : Nat, opponent : Address, gameType : Text, tournamentId : TournamentId, payToken : Text, metadata : Text) : async ChallengeId {
     await createChallengeEx(creator, challengeType, opponent, gameType, tournamentId, payToken, metadata, 0, gameType, "PC", 0, false, "", "", "", "")
   };
 
   /// Full create: entryFee (e8s), title, console, scheduledAt (ns), betable, marketId, monitor, creatorStream
-  public func createChallengeEx(
+  public shared({ caller }) func createChallengeEx(
     creator : Address,
     challengeType : Nat,
     opponent : Address,
@@ -4232,6 +4453,8 @@ persistent actor Gamerholic {
     };
     challenges.put(id, info);
     challengeParticipants.put(id, [creator]);
+    // Authoritative creator principal (winner-side proof on payout)
+    challengeCreatorPrincipal.put(id, caller);
     id
   };
 
@@ -4363,11 +4586,11 @@ persistent actor Gamerholic {
     resolvedCount
   };
 
-  public func joinChallenge(id : ChallengeId, player : Address) : async Bool {
+  public shared({ caller }) func joinChallenge(id : ChallengeId, player : Address) : async Bool {
     await joinChallengeEx(id, player, "")
   };
 
-  public func joinChallengeEx(id : ChallengeId, player : Address, opponentStream : Text) : async Bool {
+  public shared({ caller }) func joinChallengeEx(id : ChallengeId, player : Address, opponentStream : Text) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
@@ -4392,6 +4615,8 @@ persistent actor Gamerholic {
           totalPrizePool = c.entryFee * 2;
         });
         challengeParticipants.put(id, Array.append<Address>(parts, [player]));
+        // Authoritative opponent principal (winner-side proof on payout)
+        challengeOpponentPrincipal.put(id, caller);
         true
       }
     }
@@ -4424,7 +4649,9 @@ persistent actor Gamerholic {
     }
   };
 
-  public func openChallengeBetable(id : ChallengeId, who : Address, marketId : Text, scheduledAt : Nat64, monitor : Address) : async Bool {
+  /// Internal (caller-agnostic) betable link writer for heads-up matches. Auth is
+  /// enforced by the entry points that call it (createChallengeBetableMarket / openChallengeBetable).
+  private func openChallengeBetableInternal(id : ChallengeId, who : Address, marketId : Text, scheduledAt : Nat64, monitor : Address) : Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
@@ -4449,6 +4676,10 @@ persistent actor Gamerholic {
         true
       }
     }
+  };
+
+  public func openChallengeBetable(id : ChallengeId, who : Address, marketId : Text, scheduledAt : Nat64, monitor : Address) : async Bool {
+    openChallengeBetableInternal(id, who, marketId, scheduledAt, monitor)
   };
 
   public func submitScore(id : ChallengeId, p1 : Nat, p2 : Nat) : async Bool {
@@ -5217,7 +5448,11 @@ persistent actor Gamerholic {
     }
   };
 
-  public func transferChallengePrizeICP(id : ChallengeId, winner : Address, amount : Nat) : async Bool {
+  public shared({ caller }) func transferChallengePrizeICP(id : ChallengeId, winner : Address, amount : Nat) : async Bool {
+    // DEPRECATED payout path (audit): legacy account-id transfers were
+    // unauthenticated and paid to an incorrect account. Admin-only now; prefer
+    // distributeChallengePrizeNativeICP.
+    if (not isAdminCaller(caller)) { return false };
     switch (challenges.get(id)) {
       case null { return false };
       case (?challenge) {
@@ -5250,7 +5485,9 @@ persistent actor Gamerholic {
     }
   };
 
-  public func transferChallengePrizeICRC(id : ChallengeId, tokenId : Text, winner : Address, amount : Nat) : async Bool {
+  public shared({ caller }) func transferChallengePrizeICRC(id : ChallengeId, tokenId : Text, winner : Address, amount : Nat) : async Bool {
+    // DEPRECATED payout path (audit) — admin-only; prefer distributeChallengePrizeNativeICP.
+    if (not isAdminCaller(caller)) { return false };
     switch (challenges.get(id)) {
       case null { return false };
       case (?challenge) {
@@ -5519,11 +5756,17 @@ persistent actor Gamerholic {
 
   /// When a tournament/challenge has a betable market, prize claim is blocked until host marks
   /// the market settled (market must be #resolved on betable first — FE enforces + this flag).
-  public func markBetableSettled(entityId : Text, who : Address, settled : Bool) : async Bool {
+  /// Auth: recorded creator principal (msg.caller at create) or admin; legacy entities
+  /// (no principal record) fall back to the stored creator text (`who`).
+  public shared({ caller }) func markBetableSettled(entityId : Text, who : Address, settled : Bool) : async Bool {
     // entityId = tournament id or challenge id
     switch (tournaments.get(entityId)) {
       case (?t) {
-        if (t.creator != who) { return false };
+        let hostOk = switch (tournamentCreatorPrincipal.get(entityId)) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { t.creator == who };
+        };
+        if (not isAdminCaller(caller) and not hostOk) { return false };
         if (not t.betable) { return false };
         betableSettledByEntity.put(entityId, settled);
         return true;
@@ -5532,7 +5775,17 @@ persistent actor Gamerholic {
     };
     switch (challenges.get(entityId)) {
       case (?c) {
-        if (c.creator != who) { return false };
+        let creatorOk = switch (challengeCreatorPrincipal.get(entityId)) {
+          case (?cp) { Principal.equal(cp, caller) };
+          case null { c.creator == who };
+        };
+        // The opponent may also open a market for a heads-up match — let the recorded
+        // opponent mark settled too (legacy: any participant text).
+        let opponentOk = switch (challengeOpponentPrincipal.get(entityId)) {
+          case (?op) { Principal.equal(op, caller) };
+          case null { c.opponent == who and c.opponent != "" };
+        };
+        if (not isAdminCaller(caller) and not creatorOk and not opponentOk) { return false };
         if (not c.betable) { return false };
         betableSettledByEntity.put(entityId, settled);
         true
@@ -5952,7 +6205,11 @@ persistent actor Gamerholic {
     }
   };
 
-  public func transferTournamentPrizeICP(id : TournamentId, winner : Address, amount : Nat) : async Bool {
+  public shared({ caller }) func transferTournamentPrizeICP(id : TournamentId, winner : Address, amount : Nat) : async Bool {
+    // DEPRECATED payout path (audit): legacy account-id transfers were
+    // unauthenticated and paid to an incorrect account. Admin-only now; prefer
+    // distributeTournamentPrizesNativeICP.
+    if (not isAdminCaller(caller)) { return false };
     switch (tournaments.get(id)) {
       case null { return false };
       case (?tournament) {
@@ -5985,7 +6242,9 @@ persistent actor Gamerholic {
     }
   };
 
-  public func transferTournamentPrizeICRC(id : TournamentId, tokenId : Text, winner : Address, amount : Nat) : async Bool {
+  public shared({ caller }) func transferTournamentPrizeICRC(id : TournamentId, tokenId : Text, winner : Address, amount : Nat) : async Bool {
+    // DEPRECATED payout path (audit) — admin-only; prefer distributeTournamentPrizesNativeICP.
+    if (not isAdminCaller(caller)) { return false };
     switch (tournaments.get(id)) {
       case null { return false };
       case (?tournament) {
@@ -6262,7 +6521,7 @@ persistent actor Gamerholic {
   // ============================================
 
   // Room Management Functions
-  public func createRoom(
+  public shared({ caller }) func createRoom(
     creator : Address,
     name : Text,
     description : Text,
@@ -6291,6 +6550,8 @@ persistent actor Gamerholic {
     
     rooms.put(id, room);
     roomChallenges.put(id, []);
+    // Authoritative room host principal (host-cut payee on settle)
+    roomCreatorPrincipal.put(id, caller);
     id
   };
 
@@ -6515,10 +6776,12 @@ persistent actor Gamerholic {
     }
   };
 
-  public func joinRoomChallenge(user : Address, challengeId : ChallengeId) : async Bool {
+  public shared({ caller }) func joinRoomChallenge(user : Address, challengeId : ChallengeId) : async Bool {
     switch (roomChallengeInfo.get(challengeId)) {
       case (?chal) {
         if (chal.status != 1) { return false };
+        // Table cap (free-for-all maxPlayers)
+        if (chal.participantCount >= chal.maxPlayers) { return false };
         
         for (p in chal.participants.vals()) {
           if (p == user) { return false };
@@ -6544,6 +6807,8 @@ persistent actor Gamerholic {
         };
         
         roomChallengeInfo.put(challengeId, updatedChal);
+        // Record the principal that took this seat (winner-proof on payout)
+        recordRoomSeat(challengeId, user, caller);
         true
       };
       case null false;
@@ -6677,7 +6942,8 @@ persistent actor Gamerholic {
           let statsKey = chal.roomId # ":" # player;
           let isWinner = (player == winner);
           let playerEarnings = if (isWinner) { winnerPayout } else { 0 };
-          let netEarnings = playerEarnings - entryFeePerPlayer;
+          // Net can be negative for losers — clamp to 0 instead of trapping on Nat underflow.
+          let netEarnings = if (playerEarnings >= entryFeePerPlayer) { playerEarnings - entryFeePerPlayer } else { 0 };
           
           let existingStats = switch (roomPlayerStats.get(statsKey)) {
             case (?stats) stats;
