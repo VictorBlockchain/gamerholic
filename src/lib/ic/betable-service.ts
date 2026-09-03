@@ -517,6 +517,11 @@ export async function removeEsportsOutcome(params: {
 
 /**
  * Finalize tournament or heads-up match → settle betable market.
+ *
+ * Returns success ONLY when the market was settled through the resolution canister
+ * (trading payouts + factory #resolved), or the book was empty and the factory marked
+ * resolved. A factory-status-only fallback (traders/escrow left unpaid) is treated as a
+ * failure so gamerholic never unlocks its prize pot on an economically unsettled market.
  */
 export async function settleEsportsMarket(params: {
   marketId: string;
@@ -534,5 +539,18 @@ export async function settleEsportsMarket(params: {
       entity_kind: params.entityKind,
     },
   });
-  return { ok: r.ok, error: r.data?.error, data: r.data };
+  // Only a resolution-settled (or empty-book resolved) market counts as settled.
+  const via = String(r.data?.via || "");
+  const message = String(r.data?.message || "");
+  const statusOnlyResolved =
+    via === "factory.esports_resolve_multi" ||
+    (r.data?.resolution_error && !r.ok);
+  if (!r.ok || statusOnlyResolved) {
+    return {
+      ok: false,
+      error: r.data?.error || "Market settlement did not complete payouts",
+      data: r.data,
+    };
+  }
+  return { ok: true, error: r.data?.error, data: r.data };
 }

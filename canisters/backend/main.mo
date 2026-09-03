@@ -4527,6 +4527,24 @@ persistent actor Gamerholic {
       ?Principal, // fixed_split_recipient
       ?Blob // fixed_split_subaccount
     ) -> async Text;
+    /// Esports partner path: market.creator = `host` (the GH host's Betable primary), so
+    /// creator fees and early stop_bets rights belong to the host, not to this canister.
+    create_esports_market : shared (
+      Principal, // host (market creator)
+      Text, // title
+      Text, // description
+      Text, // country
+      Int, // close_date
+      Text, // resolution_criteria
+      Float, // creator_fee
+      [BetableSignalSource],
+      [Text], // outcomes
+      Bool, // split_with_winner
+      ?Nat, // split_percentage
+      Text, // live_stream_url
+      Principal, // fixed_split_recipient (gh_backend escrow owner)
+      Blob // fixed_split_subaccount (escrow subaccount)
+    ) -> async Text;
   };
 
   /// Mainnet market_factory; override via setBetableMarketFactory (admin).
@@ -4592,37 +4610,24 @@ persistent actor Gamerholic {
         let splitOpt : ?Nat = if (doSplit) { ?splitPercentage } else { null };
         let fee = if (creatorFee <= 0.0 or creatorFee > 0.1) { 0.01 } else { creatorFee };
         try {
-          // msg.caller = this canister (esports operator). Host fee via split_others when possible.
           let Factory = actor (betableMarketFactoryId) : BetableMarketFactory;
-          let hostSplits : [BetableFeeSplitRecipient] =
-            if (doSplit) { [] } else {
-              [{
-                recipient = hostP;
-                percentage = 100;
-                recipient_label = "host";
-                username = null;
-              }]
-            };
-          let marketId = await Factory.create_market(
+          // market.creator = hostP so the host owns creator fees + stop_bets rights;
+          // fixed split recipient = this canister with the tournament escrow subaccount.
+          let marketId = await Factory.create_esports_market(
+            hostP,
             fullTitle,
             fullDesc,
             "Global",
-            "Esports",
             closeDateNs,
             resolutionCriteria,
-            "",
             fee,
             signals,
-            null,
-            #multi_outcome,
             outcomes,
             doSplit,
             splitOpt,
             liveStreamUrl,
-            hostSplits,
-            true,
-            ?selfP,
-            ?subBlob,
+            selfP,
+            subBlob,
           );
           if (Text.size(marketId) == 0) { return "" };
           let linked = setTournamentBetableInternal(tournamentId, who, true, marketId);
@@ -4636,7 +4641,7 @@ persistent actor Gamerholic {
   };
 
   /// Host/player opens Esports market for heads-up challenge (not tourney-linked).
-  public shared({ caller = _ }) func createChallengeBetableMarket(
+  public shared({ caller }) func createChallengeBetableMarket(
     challengeId : ChallengeId,
     who : Address,
     betableHostPrincipal : Text,
@@ -4659,6 +4664,17 @@ persistent actor Gamerholic {
       case (?c) {
         if (c.tournament != "") { return "" };
         if (who != c.creator and who != c.opponent) { return "" };
+        // Caller must be the recorded creator/opponent principal (or admin). Legacy
+        // matches when the address itself is principal-shaped.
+        let creatorOk = switch (challengeCreatorGet(challengeId)) {
+          case (?cp) { Principal.equal(cp, caller) };
+          case null { Principal.toText(caller) == c.creator };
+        };
+        let opponentOk = switch (challengeOpponentGet(challengeId)) {
+          case (?op) { Principal.equal(op, caller) };
+          case null { Principal.toText(caller) == c.opponent };
+        };
+        if (not isAdminCaller(caller) and not creatorOk and not opponentOk) { return "" };
         if (outcomes.size() < 2) { return "" };
         if (Text.size(betableHostPrincipal) < 10) { return "" };
         let hostP = Principal.fromText(betableHostPrincipal);
@@ -4681,35 +4697,22 @@ persistent actor Gamerholic {
         let fee = if (creatorFee <= 0.0 or creatorFee > 0.1) { 0.01 } else { creatorFee };
         try {
           let Factory = actor (betableMarketFactoryId) : BetableMarketFactory;
-          let hostSplits : [BetableFeeSplitRecipient] =
-            if (doSplit) { [] } else {
-              [{
-                recipient = hostP;
-                percentage = 100;
-                recipient_label = "host";
-                username = null;
-              }]
-            };
-          let marketId = await Factory.create_market(
+          // market.creator = hostP; fixed split recipient = this canister + challenge subaccount.
+          let marketId = await Factory.create_esports_market(
+            hostP,
             fullTitle,
             fullDesc,
             "Global",
-            "Esports",
             closeDateNs,
             resolutionCriteria,
-            "",
             fee,
             signals,
-            null,
-            #multi_outcome,
             outcomes,
             doSplit,
             splitOpt,
             liveStreamUrl,
-            hostSplits,
-            true,
-            ?selfP,
-            ?subBlob,
+            selfP,
+            subBlob,
           );
           if (Text.size(marketId) == 0) { return "" };
           let linked = await openChallengeBetable(

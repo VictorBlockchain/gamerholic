@@ -512,17 +512,21 @@ export async function confirmScore(
                 ? c.creator.username
                 : c.opponent?.username;
           if (winnerSource) {
-            await settleEsportsMarket({
+            const settled = await settleEsportsMarket({
               marketId: c.marketId,
               winningSourceId: winnerSource,
               entityId: id,
               entityKind: "match",
             });
+            // Unlock the on-chain claim gate ONLY when the market was really
+            // settled through resolution (payouts ran) — never on a failed or
+            // status-only "resolution".
+            if (settled.ok) {
+              await actor.markBetableSettled?.(id, c.creator.username, true);
+            }
           }
-          // Unlock claim gate on gamerholic
-          await actor.markBetableSettled?.(id, c.creator.username, true);
         } catch {
-          /* settle is best-effort; claim still gated until resolved */
+          /* settle is best-effort; claim stays gated until really resolved */
         }
       }
     }
