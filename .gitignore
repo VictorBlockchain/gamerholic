@@ -79,3 +79,5 @@ prompt
 *.zip
 *.tar
 *.tar.gz
+
+.auditlab/
