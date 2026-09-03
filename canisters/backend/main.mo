@@ -4545,6 +4545,9 @@ persistent actor Gamerholic {
       Principal, // fixed_split_recipient (gh_backend escrow owner)
       Blob // fixed_split_subaccount (escrow subaccount)
     ) -> async Text;
+    /// Update accessor used by gh_backend to prove a market is #resolved before its
+    /// claim gate can be unlocked (on-chain resolution proof for markBetableSettled).
+    esports_market_resolved : shared (Text) -> async Bool;
   };
 
   /// Mainnet market_factory; override via setBetableMarketFactory (admin).
@@ -6299,6 +6302,20 @@ persistent actor Gamerholic {
   transient let challengeCompletionTimes = Buffer.Buffer<Nat64>(100);
   transient let tournamentCompletionTimes = Buffer.Buffer<Nat64>(50);
 
+  /// On-chain resolution proof: ask the betable market_factory (update accessor) whether
+  /// the linked market is actually #resolved before the host flag can unlock prize pots.
+  /// A host flag alone is never trusted for real money.
+  private func betableMarketIsResolved(marketId : Text) : async Bool {
+    if (Text.size(marketId) == 0) { return true };
+    let Factory = actor (betableMarketFactoryId) : BetableMarketFactory;
+    try {
+      await Factory.esports_market_resolved(marketId)
+    } catch (_) {
+      // Factory unreachable or market unknown — do NOT unlock the claim.
+      false
+    }
+  };
+
   /// When a tournament/challenge has a betable market, prize claim is blocked until host marks
   /// the market settled (market must be #resolved on betable first — FE enforces + this flag).
   /// Auth: recorded creator principal (msg.caller at create) or admin; legacy entities
@@ -6313,6 +6330,7 @@ persistent actor Gamerholic {
         };
         if (not isAdminCaller(caller) and not hostOk) { return false };
         if (not t.betable) { return false };
+        if (settled and not (await betableMarketIsResolved(t.marketId))) { return false };
         betableSettledPut(entityId, settled);
         return true;
       };
@@ -6332,6 +6350,7 @@ persistent actor Gamerholic {
         };
         if (not isAdminCaller(caller) and not creatorOk and not opponentOk) { return false };
         if (not c.betable) { return false };
+        if (settled and not (await betableMarketIsResolved(c.marketId))) { return false };
         betableSettledPut(entityId, settled);
         true
       };

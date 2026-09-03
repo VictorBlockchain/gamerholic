@@ -52,9 +52,12 @@ pre-existing stale local declarations (no new errors from the changed block)
 - Re-deploy `market_resolution` after the source change (repo build currently blocked by
   stale local generated declarations — refresh with a clean `dfx build`/deploy in the
   betable project before shipping).
-- **Not implemented (needs a betable interface change):** an on-chain “market is
-  resolved” proof *inside* `markBetableSettled`. Cross-canister calls cannot invoke the
-  factory’s `get_market` query; a true proof requires betable to expose an update
-  accessor, and gamerholic to hold cycles for the outcall. Current protection: the FE
-  gate only trusts `status === 'resolved'` plus route-level “settled = trading ran”
-  semantics, and gamerholic only marks settled after a successful settle.
+- **On-chain resolution proof implemented:** `markBetableSettled(...true)` now calls the
+  betable factory’s new update accessor `esports_market_resolved(marketId)` and only sets
+  the claim-gate flag when the market is actually `#resolved` on-chain (a host flag alone
+  can no longer unlock a prize pot). The market_factory method was added on the betable
+  side; cross-canister calls cannot use the factory’s `get_market` query, which is why an
+  update accessor was required. If the factory is unreachable the gate stays closed.
+  Betable canister redeploys are required for both `market_resolution` and
+  `market_factory` (repo-local `dfx build` in this environment is blocked by stale
+  generated declarations unrelated to these edits — refresh before shipping).
