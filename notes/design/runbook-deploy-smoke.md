@@ -205,3 +205,19 @@ dfx canister call gh_backend listAdmins                       # deploy identity 
 - betable `market_resolution`/`market_factory` reverts: keep `esports_market_resolved` in
   the interface or gamerholic `markBetableSettled` will start returning `false` (gate stays
   closed, no unsafe unlock).
+
+
+---
+
+## 7. Deployment log
+
+**gh_backend (gamerholic, mainnet `u2in7-tiaaa-aaaab-qc2jq-cai`): DEPLOYED**
+- Controller: `mainnet` identity `2lfkw-3ji4l-77nxm-xmgh2-eugyo-q7r5w-vk7hq-5pmwc-yho5r-rcldv-cae`
+- Module hash before: `0xb9064b0211e4474ec2c6c5ca338c86ed0d48303b8010a4dbc8aba62f046b9323`
+- Module hash after: `0xcbc950f22cf5d7189edfbe664f1b1eaec028c58f704a69ec6e10a95c227c4d64`
+- Verified live: `refundCancelledChallenge`, `distributeTournamentTeamNativeICP`,
+  `getIcpLedgerPrincipal` → ryjl3, `getBetableMarketFactory` → n5nod.
+
+**Still to deploy:** `gh_assets` FE rebuild (§1 env vars), betable `market_factory` +
+`market_resolution` + host identity (§2–§3), then §4–§5 mainnet smoke tests.
+See `notes/design/HANDOFF-deploy-status.md` for the full handoff.

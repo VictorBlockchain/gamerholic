@@ -1,0 +1,70 @@
+# Handoff — gamerholic hardening program (audit → fixes → mainnet deploy)
+
+**Status:** code complete + `gh_backend` **deployed to mainnet**. Betable canisters
+changed but **not yet deployed** (separate repo/ops).
+**Branch:** `fix/canister-payout-hardening` (gamerholic repo)
+**Docs index:** `audit-payouts-progression-betable-sync.md` · `fix-tranche{1..5}-*.md` ·
+`runbook-deploy-smoke.md` (all under `notes/design/`)
+
+---
+
+## 1. What shipped (commits on `fix/canister-payout-hardening`)
+
+| Commit | Tranche | Scope |
+|---|---|---|
+| `805ce49` | T1 | Caller-bound payout auth (`distribute*`), admin-gated legacy transfers, principal-bound betable settle-flag + market-open, tournament deadline units fix, room settle underflow/cap/booked-pot fixes |
+| `de4a7e0` | T2 | Claim alignment (shared/caller, single-shot, winner=participant, pot≤escrow), real escrow refunds (`refundCancelledChallenge/Tournament`), distinct cancel statuses, dispute rulings mirrored, team payouts wired |
+| `4256809` | T3 | Money-critical state auto-stable (fees, payout/refund ledger, settled flags, all payout registries) |
+| `697a17d`, `80a71e3` | T4 (gamerholic) | Betable markets via `create_esports_market` (creator=host); FE rejects status-only settlement; challenge gate unlocks only on real settlement; on-chain `#resolved` proof in `markBetableSettled` |
+| `2376fdb`, `26bc852` | T4 (betable repo, **unshipped to mainnet**) | Settle route: no factory-only fallback; `settle_esports` leaves markets unresolved on trading failure; server identity (`ICP_SERVER_PRIVATE_KEY_HEX`); `market_factory.esports_market_resolved` accessor |
+| `c4b1ca7` (+`16e1124`, `d2c1be2`) | T5 + docs | Full entity-state persistence (50 maps + treasury log) via `pre/post-upgrade` snapshots; `.auditlab` ignored; deploy/smoke runbook |
+
+## 2. Mainnet deployment log (this session)
+
+**`gh_backend`** `u2in7-tiaaa-aaaab-qc2jq-cai` — **UPGRADED (done)**
+- Controller identity used: `mainnet` = `2lfkw-3ji4l-77nxm-xmgh2-eugyo-q7r5w-vk7hq-5pmwc-yho5r-rcldv-cae` (verified controller).
+- Module hash before: `0xb9064b0211e4474ec2c6c5ca338c86ed0d48303b8010a4dbc8aba62f046b9323`
+- Module hash after: `0xcbc950f22cf5d7189edfbe664f1b1eaec028c58f704a69ec6e10a95c227c4d64`
+- Post-deploy verification: `refundCancelledChallenge` / `distributeTournamentTeamNativeICP` respond (methods live); ledger `ryjl3-…`, factory `n5nod-…`, `listAdmins`, `listTournaments` healthy; cycles ~4.35T.
+- This closed the previously-live critical escrow-drain paths.
+
+**Not deployed:**
+- `gh_assets` (FE): old build still serving — backend interface is compatible, but bake the betable env vars before rebuild (runbook §1).
+- betable `market_factory` / `market_resolution` / host (T4): see §4.
+- `gh_media`: untouched.
+
+## 3. Behavioral notes after this upgrade (operators should know)
+
+- Payouts now require principals recorded from `msg.caller` at create/join/fund. Entities created **before** this deploy have no records → their escrow payouts/refunds require **admin-mediated** calls (`distribute*` admin path) or re-registration. No double-pay risk; some legacy pots are claim-frozen until an admin acts.
+- `markBetableSettled(id, who, true)` now requires the linked betable market to be `#resolved` **on-chain** (`market_factory.esports_market_resolved`). Until betable factory is upgraded, betable-linked claims stay **gated** (safe direction). The FE claim panel already required `status === "resolved"`.
+- Fee knobs, payout ledger, settled flags and registries now survive upgrades (T3/T5). Fee policy no longer silently resets.
+- A canister upgrade with this code is state-preserving; pre/post upgrade hooks were validated on a local replica (auto-save + hooks coexist; transient HashMaps reset and are rebuilt from stable snapshots).
+
+## 4. Remaining ops (ordered; details + exact commands in `runbook-deploy-smoke.md`)
+
+1. **Betable**: refresh its local `dfx` build state (stale `canister:` declarations), then mainnet-deploy `market_factory` + `market_resolution` (controller identity; separate repo). Gate stays closed until then — schedule soon after gh_backend.
+2. **Betable host**: set `ICP_SERVER_PRIVATE_KEY_HEX` (Ed25519, 64 hex) + `GAMERHOLIC_API_SECRET`; register the server principal: `market_factory.add_esports_operator(<principal>)` → confirm `list_esports_operators`.
+3. **gamerholic FE**: rebuild `gh_assets` with
+   `NEXT_PUBLIC_BETABLE_MARKET_FACTORY_ID=n5nod-dqaaa-aaaau-ag5ba-cai`,
+   `NEXT_PUBLIC_BETABLE_APP_URL`, `NEXT_PUBLIC_BETABLE_ESCROW_SPLIT_PCT`, category,
+   server-only `GAMERHOLIC_API_SECRET`.
+4. **Mainnet smoke** (runbook §4–5) with a tiny pot: drain attempts rejected; legitimate
+   heads-up / tournament solo / team claims pay; cancel → `refundCancelled*` returns
+   funds; one betable tournament settles end-to-end; then a real upgrade re-run to confirm
+   persistence.
+
+## 5. Rollback
+
+- gh_backend: old module hash recorded above; reinstall with `--mode=upgrade` from the
+  pre-T1 code only if necessary. Do NOT deploy a version of `markBetableSettled` that
+  lacks the resolution-proof check while the old FE is out — safest is to keep this build
+  and finish §4.
+- Betable: if `esports_market_resolved` is ever removed, gh_backend betable claims stay
+  gated (no unsafe unlock).
+
+## 6. Residual/known limits (by design, documented in tranche docs)
+
+- System metrics/alerts/user-activity logs + device-sync maps remain transient (diagnostic / client-side).
+- Rooms still share one escrow subaccount per room (booked-pot cap protects tables).
+- Legacy engines (`computeSettlement` rake split 60/25/15) remain for bookkeeping only;
+  money moves through the native `distribute*` paths.
