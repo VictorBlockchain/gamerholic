@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Orbitron, Rajdhani, Share_Tech_Mono } from "next/font/google";
 import { GamerholicProvider } from "@/components/providers/gamerholic-provider";
 import { AppShell } from "@/components/shell/app-shell";
+import { GoogleAnalytics } from "@/components/analytics/google-analytics";
 import "./globals.css";
 
 /**
@@ -74,6 +75,7 @@ export default function RootLayout({
     >
       {/* body.className applies Rajdhani as the actual computed font-family */}
       <body className={body.className}>
+        <GoogleAnalytics />
         {/*
           IC assets: unknown /{entity}/{id} paths serve root index.html (home).
           Before React hydrates, rewrite to always-built …/view/?id= shells.
