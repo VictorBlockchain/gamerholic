@@ -21,6 +21,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { GameCover } from "@/components/home/game-art";
 import {
   GhAvatar,
   GhBadge,
@@ -461,11 +462,7 @@ export function TeamsHub() {
                     }
                     cursor="pointer"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={c.url}
-                      alt=""
-                      style={{
+                    <GameCover src={c.url} style={{
                         width: "100%",
                         height: "100%",
                         objectFit: "cover",
@@ -541,11 +538,7 @@ export function TeamsHub() {
                     borderColor={active ? "border.brand" : undefined}
                   >
                     <Box position="relative" h="4rem">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={t.coverUrl}
-                        alt=""
-                        style={{
+                      <GameCover src={t.coverUrl} style={{
                           width: "100%",
                           height: "100%",
                           objectFit: "cover",
@@ -566,16 +559,7 @@ export function TeamsHub() {
                           bg="bg.elevated"
                           flexShrink={0}
                         >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={t.avatarUrl}
-                            alt=""
-                            style={{
-                              width: "100%",
-                              height: "100%",
-                              objectFit: "cover",
-                            }}
-                          />
+                          <GameCover src={t.avatarUrl} />
                         </Box>
                         <Box minW="0" flex="1" pt="1">
                           <HStack gap="2" flexWrap="wrap">
@@ -783,12 +767,7 @@ function ImagePick({
       opacity={active ? 1 : 0.75}
       _hover={{ opacity: 1 }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={url}
-        alt=""
-        style={{ width: "100%", height: "100%", objectFit: "cover" }}
-      />
+      <GameCover src={url} />
       {active ? (
         <Box
           position="absolute"

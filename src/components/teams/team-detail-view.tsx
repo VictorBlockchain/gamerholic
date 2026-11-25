@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Flex,
@@ -105,21 +106,14 @@ export function TeamDetailView({ teamId }: { teamId: string }) {
         boxShadow="glow"
       >
         <Box position="relative" h={{ base: "10rem", md: "14rem" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <GameCover
             src={team.coverUrl}
-            alt=""
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              filter: "brightness(0.5) saturate(1.15)",
-            }}
+            style={{ filter: "brightness(0.5) saturate(1.15)" }}
           />
           <Box
             position="absolute"
             inset="0"
-            bg="linear-gradient(180deg, rgba(7,6,18,0.15) 0%, rgba(7,6,18,0.55) 45%, rgba(7,6,18,0.96) 100%)"
+            bg="linear-gradient(180deg, transparent 0%, rgba(7,6,18,0.12) 48%, rgba(7,6,18,0.94) 100%)"
           />
           <HStack
             position="absolute"
@@ -181,12 +175,7 @@ export function TeamDetailView({ teamId }: { teamId: string }) {
               boxShadow="glow"
               flexShrink={0}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={team.avatarUrl}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
+              <GameCover src={team.avatarUrl} />
             </Box>
             <Box flex="1" minW="0" pb={{ sm: "1" }}>
               <HStack gap="2" mb="1" flexWrap="wrap">

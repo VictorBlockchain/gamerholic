@@ -22,13 +22,13 @@ export const ART = {
   battle: "/art/xft-battle.jpg",
   /** Gear + ICP product still */
   gear: "/art/gear-icp.jpg",
-  /** Chibi — 1v1 heads-up money match */
+  /** Game key art — heads-up at home, retro room + power G */
   headsUp: "/art/chibi-heads-up.jpg",
-  /** Chibi — friends around arcade */
+  /** Game key art — everyday crew on a neon arcade cabinet */
   arcadeFriends: "/art/chibi-arcade-friends.jpg",
-  /** Chibi — team high-five victory lounge */
+  /** Game key art — esports team high-five, bracket behind */
   teamHighfive: "/art/chibi-team-highfive.jpg",
-  /** Chibi — squad trophy celebration */
+  /** Game key art — tournament squad with trophies */
   teamWin: "/art/chibi-team-win.jpg",
 } as const;
 

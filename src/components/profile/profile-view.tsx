@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Flex,
@@ -770,21 +771,14 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
       >
         {/* Cover */}
         <Box position="relative" h={{ base: "9rem", md: "12rem" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <GameCover
             src={editing ? draft.coverUrl : p.coverUrl}
-            alt=""
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              filter: "brightness(0.55) saturate(1.1)",
-            }}
+            style={{ filter: "brightness(0.55) saturate(1.1)" }}
           />
           <Box
             position="absolute"
             inset="0"
-            bg="linear-gradient(180deg, transparent 20%, rgba(7,6,18,0.92) 100%)"
+            bg="linear-gradient(180deg, transparent 0%, transparent 46%, rgba(7,6,18,0.92) 100%)"
           />
           {isOwn ? (
             <HStack
@@ -843,12 +837,7 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
               justifyContent="center"
             >
               {avatarSrc ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={avatarSrc}
-                  alt=""
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                <GameCover src={avatarSrc} />
               ) : (
                 <GhAvatar
                   name={editing ? draft.username : p.username}
@@ -1157,16 +1146,7 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
                   flexShrink={0}
                 >
                   {resolveProfileAvatarUrl(draft) ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={resolveProfileAvatarUrl(draft)}
-                      alt=""
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "cover",
-                      }}
-                    />
+                    <GameCover src={resolveProfileAvatarUrl(draft)} />
                   ) : (
                     <Flex
                       w="100%"
@@ -1244,13 +1224,7 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
                       _hover={{ opacity: 1, borderColor: "border.brand" }}
                       title={a.label}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={a.url}
-                        alt={a.label}
-                        style={{
-                          width: "100%",
-                          height: "100%",
+                      <GameCover src={a.url} alt={a.label} style={{
                           objectFit: "cover",
                         }}
                       />
@@ -1308,13 +1282,7 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
                       opacity={on ? 1 : 0.75}
                       _hover={{ opacity: 1, borderColor: "border.brand" }}
                     >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={c.url}
-                        alt={c.label}
-                        style={{
-                          width: "100%",
-                          height: "100%",
+                      <GameCover src={c.url} alt={c.label} style={{
                           objectFit: "cover",
                         }}
                       />
@@ -1415,8 +1383,9 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
                         Age &amp; terms
                       </Text>
                       <Text fontSize="xs" color="fg.muted" lineHeight="1.45">
-                        I confirm I am at least 18 years old and accept the
-                        Gamerholic platform terms of use.
+                        I confirm I am at least 18 years old and accept the{" "}
+                        <Link href="/terms">user agreement</Link> and{" "}
+                        <Link href="/privacy">privacy policy</Link>.
                       </Text>
                     </Box>
                     <GhSwitch
@@ -2419,12 +2388,7 @@ function XftAssetCard({
     >
       <Box position="relative" aspectRatio="1" bg="blackAlpha.500">
         {x.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={x.imageUrl}
-            alt={x.name}
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
+          <GameCover src={x.imageUrl} alt={x.name} />
         ) : (
           <Flex h="100%" align="center" justify="center" color="fg.subtle">
             <ImageIcon size={28} />

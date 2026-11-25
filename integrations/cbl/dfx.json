@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "canisters": {
+    "ledger": { "type": "motoko", "main": "ledger/main.mo" }
+  }
+}

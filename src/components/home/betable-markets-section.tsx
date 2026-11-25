@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { GhBadge, GhButton } from "@/components/ui";
 import { CountUp } from "@/components/spectacle/count-up";
-import { ART } from "@/lib/art";
+import { GameScene } from "@/components/home/game-art";
 
 const SURFACES = [
   {
@@ -57,24 +57,12 @@ export function BetableMarketsSection() {
       minH={{ base: "auto", lg: "24rem" }}
       boxShadow="glow-prize"
     >
-      {/* Background art */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={ART.headsUp}
-        alt=""
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          objectFit: "cover",
-          filter: "brightness(0.26) saturate(1.15)",
-        }}
-      />
+      <GameScene scene="headsUp" />
       <Box
         position="absolute"
         inset="0"
-        bg="linear-gradient(115deg, rgba(13,11,26,0.94) 0%, rgba(13,11,26,0.82) 42%, rgba(244,63,168,0.28) 100%)"
+        pointerEvents="none"
+        bg="linear-gradient(115deg, rgba(13,11,26,0.94) 0%, rgba(13,11,26,0.84) 46%, rgba(13,11,26,0.3) 100%)"
       />
       <Box
         position="absolute"

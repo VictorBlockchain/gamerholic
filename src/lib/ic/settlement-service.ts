@@ -171,10 +171,43 @@ export async function debitArcadePlayFee(
 }
 
 /**
+ * Debit the USD-pegged CBL insert (play sub → arcade escrow + platform cut).
+ * The canister derives the ICP amount from its own policy, so `amount` here is
+ * only the amount the chain reports back — never an input the client controls.
+ */
+export async function debitCblInsert(
+  gameId: string,
+  identity?: Identity | null,
+): Promise<{ ok: boolean; err?: string; amountIcp?: number }> {
+  if (!gameId?.trim()) return { ok: false, err: "Missing game id" };
+  if (!isCanisterConfigured()) {
+    return { ok: false, err: "Canister not configured" };
+  }
+  const actor = await asActor(identity);
+  if (!actor?.debitCblInsertNativeICP) {
+    return {
+      ok: false,
+      err: "debitCblInsertNativeICP not available — redeploy gh_backend",
+    };
+  }
+  const res = await safeCanisterCall(
+    () => actor.debitCblInsertNativeICP(gameId.trim()),
+    "Paid insert failed",
+  );
+  if (!res.ok) return { ok: false, err: res.err };
+  const raw = res.data as Record<string, unknown> | undefined;
+  const ok = Boolean(raw?.ok);
+  return {
+    ok,
+    err: ok ? undefined : String(raw?.err || "Paid insert failed"),
+    amountIcp: Number(raw?.amount ?? 0) / 1e8,
+  };
+}
+
+/**
  * Debit admin-set arcade submit fee (play sub → platform) when shipping a cabinet for testing.
  * Amount is fixed on-chain; gameId is for memo + idempotent retries.
- */
-export async function debitArcadeSubmitFee(
+ */export async function debitArcadeSubmitFee(
   gameId: string,
   identity?: Identity | null,
 ): Promise<{ ok: boolean; err: string }> {

@@ -44,6 +44,12 @@ export type FeePolicy = {
   arcadeSubmitFeeIcp: number;
   /** Same fee in e8s (source of truth on canister) */
   arcadeSubmitFeeE8s: number;
+  /** CBL paid insert price in USD (250_000 micros = $0.25) */
+  cblInsertUsd: number;
+  /** ICP/USD reference rate (USD per 1 ICP) */
+  cblIcpUsdRate: number;
+  /** Derived CBL insert in ICP — what a paid run costs right now */
+  cblInsertFeeIcp: number;
   /** Dexsta XFT id for platform bag (0 = disabled) */
   platformXftId: number;
   /** Cached bag principal text when platformXftId > 0 */
@@ -154,6 +160,9 @@ export async function getFeePolicy(
     arcadePlatformFeeBps: 150,
     arcadeSubmitFeeIcp: 0.01,
     arcadeSubmitFeeE8s: 1_000_000,
+    cblInsertUsd: 0.25,
+    cblIcpUsdRate: 5,
+    cblInsertFeeIcp: 0.05,
     platformXftId: 0,
     platformBagPrincipal: "",
     platformFeePrincipal: "",
@@ -172,6 +181,7 @@ export async function getFeePolicy(
       bag,
       payout,
       recip,
+      cbl,
     ] = await Promise.all([
       actor.platformFeeRate_?.() ?? 5,
       actor.getHeadsUpPlatformFeeBps?.() ?? 1000,
@@ -182,6 +192,7 @@ export async function getFeePolicy(
       actor.getPlatformBagPrincipal?.() ?? "",
       actor.getPlatformFeePrincipal?.() ?? "",
       actor.feeRecipient_?.() ?? "",
+      actor.getCblInsertPolicy?.() ?? null,
     ]);
     const e8s = Number(submitE8s ?? 1_000_000);
     const payoutText = String(payout || recip || "");
@@ -192,6 +203,9 @@ export async function getFeePolicy(
       arcadePlatformFeeBps: Number(bps),
       arcadeSubmitFeeE8s: e8s,
       arcadeSubmitFeeIcp: e8s / 1e8,
+      cblInsertUsd: cbl ? Number(cbl.usdMicros ?? 250_000) / 1e6 : 0.25,
+      cblIcpUsdRate: cbl ? Number(cbl.icpUsdMicros ?? 5_000_000) / 1e6 : 5,
+      cblInsertFeeIcp: cbl ? Number(cbl.feeE8s ?? 5_000_000) / 1e8 : 0.05,
       platformXftId: Number(xftId),
       platformBagPrincipal: String(bag || ""),
       platformFeePrincipal: payoutText,
@@ -308,6 +322,105 @@ export async function getArcadeSubmitFeeIcp(
   } catch {
     return 0.01;
   }
+}
+
+/**
+ * Paid-insert policy for the CBL cabinet, computed on-chain from a USD price
+ * and an admin-set ICP/USD rate. The frontend only displays it; the debit
+ * call re-derives the amount so a client cannot choose what it pays.
+ */
+export type CblInsertPolicy = {
+  /** Insert price in USD micros (250_000 = $0.25) */
+  usdMicros: number;
+  /** ICP/USD reference rate in micros (USD per 1 ICP) */
+  icpUsdMicros: number;
+  /** Derived insert in ICP e8s — what the canister will debit */
+  feeE8s: number;
+  /** Derived insert in ICP (display) */
+  feeIcp: number;
+  /** Insert price in USD (display) */
+  usd: number;
+  /** True when the price or rate is unset on-chain */
+  paused: boolean;
+  source: "canister" | "fallback";
+};
+
+/** Fallback policy when the canister is unreachable (mirrors canister defaults). */
+export const CBL_INSERT_FALLBACK_POLICY: CblInsertPolicy = {
+  usdMicros: 250_000,
+  icpUsdMicros: 5_000_000,
+  feeE8s: 5_000_000,
+  feeIcp: 0.05,
+  usd: 0.25,
+  paused: false,
+  source: "fallback",
+};
+
+function policyFromRaw(raw: unknown): CblInsertPolicy | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const usdMicros = Number(r.usdMicros);
+  const icpUsdMicros = Number(r.icpUsdMicros);
+  const feeE8s = Number(r.feeE8s);
+  if (!Number.isFinite(usdMicros) || !Number.isFinite(icpUsdMicros)) {
+    return null;
+  }
+  const fee = Number.isFinite(feeE8s)
+    ? feeE8s
+    : icpUsdMicros > 0
+      ? Math.ceil((usdMicros * 1e8) / icpUsdMicros)
+      : 0;
+  return {
+    usdMicros,
+    icpUsdMicros,
+    feeE8s: fee,
+    feeIcp: fee / 1e8,
+    usd: usdMicros / 1e6,
+    paused: usdMicros <= 0 || icpUsdMicros <= 0,
+    source: "canister",
+  };
+}
+
+/** Public query: USD-pegged CBL insert policy (fee in ICP). */
+export async function getCblInsertPolicy(
+  identity?: Identity | null,
+): Promise<CblInsertPolicy> {
+  if (!isCanisterConfigured()) return CBL_INSERT_FALLBACK_POLICY;
+  try {
+    const actor = await asActor(identity);
+    if (!actor?.getCblInsertPolicy) return CBL_INSERT_FALLBACK_POLICY;
+    const policy = policyFromRaw(await actor.getCblInsertPolicy());
+    return policy ?? CBL_INSERT_FALLBACK_POLICY;
+  } catch {
+    return CBL_INSERT_FALLBACK_POLICY;
+  }
+}
+
+/** Admin: set the USD insert price (micros). */
+export async function setArcadeInsertUsdMicros(
+  caller: string,
+  usdMicros: number,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = await asActor(identity);
+  if (!actor?.setArcadeInsertUsdMicros) return false;
+  const v = Math.round(usdMicros);
+  if (!Number.isFinite(v) || v < 0 || v > 10_000_000) return false;
+  return Boolean(await actor.setArcadeInsertUsdMicros(caller, BigInt(v)));
+}
+
+/** Admin: set the ICP/USD reference rate (USD micros per 1 ICP). */
+export async function setArcadeIcpUsdMicros(
+  caller: string,
+  icpUsdMicros: number,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = await asActor(identity);
+  if (!actor?.setArcadeIcpUsdMicros) return false;
+  const v = Math.round(icpUsdMicros);
+  if (!Number.isFinite(v) || v < 0) return false;
+  if (v !== 0 && (v < 1_000 || v > 1_000_000_000)) return false;
+  return Boolean(await actor.setArcadeIcpUsdMicros(caller, BigInt(v)));
 }
 
 export async function setFeeRecipient(

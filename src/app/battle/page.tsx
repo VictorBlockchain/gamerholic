@@ -9,6 +9,7 @@ import {
   HStack,
 } from "@chakra-ui/react";
 import { ModeHeader } from "@/components/spectacle/mode-header";
+import { GameCover } from "@/components/home/game-art";
 import { StatRadar } from "@/components/spectacle/stat-radar";
 import { StatCompare } from "@/components/spectacle/stat-compare";
 import {
@@ -60,16 +61,10 @@ function NftFighterCard({
 
       {/* Portrait */}
       <Box position="relative" aspectRatio="1" bg="black">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <GameCover
           src={fighter.imageUrl || "/art/xft-battle.jpg"}
           alt={fighter.name}
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            filter: "saturate(1.15) contrast(1.05)",
-          }}
+          style={{ filter: "saturate(1.15) contrast(1.05)" }}
         />
         <Box
           position="absolute"

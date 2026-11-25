@@ -1,12 +1,37 @@
 # Handoff — gamerholic hardening program (audit → fixes → mainnet deploy)
 
 **Status:** code complete + `gh_backend` **deployed to mainnet**. Betable canisters
-changed but **not yet deployed** (separate repo/ops).
+changed but **not yet deployed** (separate repo/ops). The CBL competitive integration
+(arcade/Heads Up/Tournys/XFT players) is code-complete but **not deployed** — see §0.
 **Branch:** `fix/canister-payout-hardening` (gamerholic repo)
 **Docs index:** `audit-payouts-progression-betable-sync.md` · `fix-tranche{1..5}-*.md` ·
 `runbook-deploy-smoke.md` (all under `notes/design/`)
 
 ---
+
+## 0. Pending: CBL competitive integration (added 2026-11-25)
+
+Code complete in the working tree, **not deployed**. See [`cbl-competitive-handoff.md`](./cbl-competitive-handoff.md) for the product handoff and [`cbl-arcade-integration.md`](./cbl-arcade-integration.md) for the design. Deploy order:
+
+1. **`gh_backend`** — redeploy for additive methods only; no state migration:
+   `debitCblInsertNativeICP`, `getCblInsertPolicy`, `setArcadeInsertUsdMicros`,
+   `setArcadeIcpUsdMicros`, `getCblPlayerLabel`, `setCblPlayerLabel`,
+   `getTournamentParticipants`, `getCblBracket`, `openCblBracket`, `reportCblFixture`.
+   Challenge ids now carry a monotonic suffix (`chal-<ns>-<n>`) so fixtures created in one message no longer collide; the id is still opaque Text.
+2. **Court service** (separate Node process, `integrations/cbl`): deploy with
+   `CBL_ORIGINS=https://gamerholic.fun`, durable `CBL_DATA`, `CBL_LEDGER=off`, exposed over WSS.
+   The browser calls `GET /result?attempt|challenge|match=` on the same host, so it must be
+   reachable from the page origin.
+3. **`gh_assets`** — rebuild after the other two with
+   `NEXT_PUBLIC_CBL_SERVICE_URL=https://<court-host>`; the cabinet route is `/arcade/cbl/`.
+4. **Admin config after deploy** (Moderator → Fees): set **CBL collection** (Dexsta Lead Label
+   name or id; empty = demo mode), then **CBL insert price / ICP-USD rate**. Confirm with
+   `getCblPlayerLabel` and `getCblInsertPolicy`.
+5. **Smoke**: one paid Arcade Run settled and visible on the board, a two-account Heads Up,
+   a 4-player Tourny through `openCblBracket` → play → record, and a demo-mode run with the
+   label cleared.
+6. **Rollback**: reinstall the previous wasm. All new canister state is additive; clearing
+   `cblPlayerLabel` and setting the insert price to 0 disables the paid path without a redeploy.
 
 ## 1. What shipped (commits on `fix/canister-payout-hardening`)
 

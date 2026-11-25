@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import { Box, Flex, HStack, Text, VStack } from "@chakra-ui/react";
 import {
   CalendarClock,
@@ -1276,16 +1277,7 @@ export function ChallengeQuickForm({
                                   bg="brand.muted"
                                   flexShrink={0}
                                 >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={t.avatarUrl}
-                                    alt=""
-                                    style={{
-                                      width: "100%",
-                                      height: "100%",
-                                      objectFit: "cover",
-                                    }}
-                                  />
+                                  <GameCover src={t.avatarUrl} />
                                 </Box>
                                 <Box minW="0">
                                   <Text

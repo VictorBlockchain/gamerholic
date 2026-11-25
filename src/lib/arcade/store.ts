@@ -10,6 +10,7 @@
  * No seed/mock cabinets — empty until users submit via Add Game.
  */
 
+import { CBL_ARCADE_GAME } from "./cbl";
 import { resolveArcadeCoverUrl } from "./cover";
 import { buildPhaserHostDocument } from "./engine";
 import {
@@ -135,6 +136,7 @@ function normalizeGame(g: Partial<ArcadeGame> & { id: string }): ArcadeGame {
     playFee: g.playFee ?? 0.003,
     playFeeToken: g.playFeeToken || "ICP",
     payoutTopN: top,
+    payoutIncludeTies: g.payoutIncludeTies === true,
     playTimeSec: g.playTimeSec || 180,
     creator: g.creator || "player",
     creatorPrincipal: g.creatorPrincipal || "",
@@ -400,8 +402,20 @@ export async function claimGameEarningsIcpOnChain(
   }
 }
 
+/**
+ * Built-in cabinets that are not user submissions. The CBL cabinet runs a
+ * server-authoritative game in its own route, so it lives in code rather than
+ * in `gh_arcade_games`. A Supabase row with the same id wins if one exists.
+ */
+function builtinGames(): ArcadeGame[] {
+  const ids = new Set(gamesCache.map((g) => g.id));
+  return ids.has(CBL_ARCADE_GAME.id) ? [] : [CBL_ARCADE_GAME];
+}
+
 function listCachedGames(): ArcadeGame[] {
-  return gamesCache.map(normalizeGame).filter((g) => g.published !== false);
+  return [...builtinGames(), ...gamesCache]
+    .map(normalizeGame)
+    .filter((g) => g.published !== false);
 }
 
 function setGamesCache(games: ArcadeGame[]) {
@@ -1398,6 +1412,7 @@ export function submitScore(
       principal: game.creatorPrincipal || game.creator,
     },
     payoutTopN: clampPayoutTopN(game.payoutTopN),
+    includeTies: game.payoutIncludeTies === true,
     boardBefore,
   });
 

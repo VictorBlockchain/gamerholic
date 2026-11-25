@@ -622,3 +622,138 @@ export async function openTournamentBetableMarket(
 
   return { marketId };
 }
+
+// ── CBL Tourny bracket ──────────────────────────────────────────────────────
+//
+// The CBL bracket is the tournament's own heads-up challenges, arranged in
+// rounds. `openCblBracket` creates round 1 (4 or 8 players, join order);
+// `reportCblFixture` derives each winner from the settled fixture challenge and
+// creates the next round when a round is complete. The legacy bracket state
+// cannot represent rounds, so these are separate read/write paths.
+
+export type CblFixture = {
+  /** Fixture id — the heads-up challenge id. */
+  challengeId: string;
+  player1: string;
+  player2: string;
+  /** Winner address once recorded, else null. */
+  winner: string | null;
+  /** Challenge status: open | live | scored | settled | disputed | cancelled */
+  status: string;
+};
+
+export type CblBracket = {
+  rounds: CblFixture[][];
+  champion: string | null;
+};
+
+function optText(v: unknown): string | null {
+  if (v == null) return null;
+  if (Array.isArray(v)) return v[0] == null ? null : String(v[0]);
+  return String(v);
+}
+
+/** Tournament roster in join order (also the CBL seed order). */
+export async function getTournamentParticipants(
+  id: string,
+  identity?: Identity | null,
+): Promise<string[]> {
+  const actor = await requireActor(identity);
+  if (!actor?.getTournamentParticipants) return [];
+  try {
+    const rows = (await actor.getTournamentParticipants(id)) as unknown[];
+    return (rows ?? []).map(String);
+  } catch (e) {
+    console.warn("[tournaments] participants", e);
+    return [];
+  }
+}
+
+/** CBL bracket for a tournament. Null when the canister has no CBL support. */
+export async function getCblBracket(
+  id: string,
+  identity?: Identity | null,
+): Promise<CblBracket | null> {
+  const actor = await requireActor(identity);
+  if (!actor?.getCblBracket) return null;
+  try {
+    const raw = (await actor.getCblBracket(id)) as {
+      rounds?: unknown[][];
+      champion?: unknown;
+    } | null;
+    if (!raw) return null;
+    const rounds = (raw.rounds ?? []).map((round) =>
+      (round ?? []).map((f) => {
+        const row = f as Record<string, unknown>;
+        return {
+          challengeId: String(row.challengeId ?? ""),
+          player1: String(row.player1 ?? ""),
+          player2: String(row.player2 ?? ""),
+          winner: optText(row.winner),
+          status: String(row.status ?? ""),
+        } satisfies CblFixture;
+      }),
+    );
+    return { rounds, champion: optText(raw.champion) };
+  } catch (e) {
+    console.warn("[tournaments] getCblBracket", e);
+    return null;
+  }
+}
+
+/** Host/admin: open round 1 for a 4- or 8-player tournament. */
+export async function startCblBracket(
+  id: string,
+  identity?: Identity | null,
+): Promise<{ ok: boolean; err?: string }> {
+  const actor = await requireActor(identity);
+  if (!actor?.openCblBracket) {
+    return { ok: false, err: "openCblBracket not available — redeploy gh_backend" };
+  }
+  try {
+    const ok = Boolean(await actor.openCblBracket(id));
+    return ok
+      ? { ok: true }
+      : {
+          ok: false,
+          err: "Could not start the CBL bracket. The tournament must be open with exactly 4 or 8 players, and it can only be started once.",
+        };
+  } catch (e) {
+    return { ok: false, err: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Record a fixture's settled outcome. Safe to call from any signed-in account:
+ * the winner is derived on-chain from the fixture's challenge.
+ */
+export async function reportCblFixture(
+  id: string,
+  round: number,
+  position: number,
+  matchId = "",
+  identity?: Identity | null,
+): Promise<{ ok: boolean; err?: string }> {
+  const actor = await requireActor(identity);
+  if (!actor?.reportCblFixture) {
+    return { ok: false, err: "reportCblFixture not available — redeploy gh_backend" };
+  }
+  try {
+    const ok = Boolean(
+      await actor.reportCblFixture(
+        id,
+        BigInt(Math.max(0, Math.floor(round))),
+        BigInt(Math.max(0, Math.floor(position))),
+        matchId,
+      ),
+    );
+    return ok
+      ? { ok: true }
+      : {
+          ok: false,
+          err: "That fixture has no settled challenge yet (or the scores are tied and need a replay).",
+        };
+  } catch (e) {
+    return { ok: false, err: e instanceof Error ? e.message : String(e) };
+  }
+}

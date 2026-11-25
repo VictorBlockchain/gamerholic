@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Grid,
@@ -585,16 +586,9 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
               aspectRatio="16/9"
               bg="blackAlpha.600"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <GameCover
                 src={imageUrl || ARCADE_COVER_DEFAULT}
                 alt="Cover preview"
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  display: "block",
-                }}
               />
             </Box>
 
@@ -655,17 +649,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
                     textAlign="left"
                   >
                     <Box aspectRatio="16/9" w="100%" overflow="hidden">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={preset.src}
-                        alt={preset.label}
-                        style={{
-                          width: "100%",
-                          height: "100%",
-                          objectFit: "cover",
-                          display: "block",
-                        }}
-                      />
+                      <GameCover src={preset.src} alt={preset.label} />
                     </Box>
                     {selected ? (
                       <Box

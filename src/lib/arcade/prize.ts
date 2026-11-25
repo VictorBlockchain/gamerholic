@@ -152,6 +152,12 @@ export function settlePaidPlay(opts: {
   payoutTopN: PayoutTopN;
   /** Existing paid scores before this attempt */
   boardBefore: ScoreRow[];
+  /**
+   * Count players you merely **tied** as defenders (`score >= run`).
+   * Default false = strictly above. The CBL board uses true: its rule is
+   * "players whose score you did not beat".
+   */
+  includeTies?: boolean;
 }): PrizeSettlement {
   const fee = Math.max(0, opts.playFee);
   const token = opts.token;
@@ -182,8 +188,15 @@ export function settlePaidPlay(opts: {
   // Fix dust
   if (prizePool < 0) prizePool = 0;
 
-  // Players strictly above this score (defenders), best-per-principal
-  const above = bestBefore.filter((r) => r.score > opts.score).slice(0, topN);
+  // Defenders: best-per-principal, excluding the player's own earlier runs.
+  // Strictly above by default; tied scores count when `includeTies` is set.
+  const above = bestBefore
+    .filter(
+      (r) =>
+        r.principal !== opts.player.principal &&
+        (opts.includeTies ? r.score >= opts.score : r.score > opts.score),
+    )
+    .slice(0, topN);
 
   if (above.length === 0) {
     return {
@@ -194,7 +207,9 @@ export function settlePaidPlay(opts: {
       platformCut,
       prizePool,
       potCredit: prizePool,
-      note: "No players ranked above this score — prize held in cabinet pot.",
+      note: opts.includeTies
+      ? "No players at or above this score — prize held in cabinet pot."
+      : "No players ranked above this score — prize held in cabinet pot.",
     };
   }
 

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121326">
+<title>CBL · Crypto Ballers League</title>
+<link rel="stylesheet" href="court.css">
+</head>
+<body>
+<header><div class="wordmark"><b>CBL</b><span>CRYPTO BALLERS<br>LEAGUE</span></div><div class="tools"><button id="pause" hidden aria-label="Pause match">Ⅱ</button></div></header>
+<main>
+<nav id="hubnav" aria-label="League"><button data-tab="play" aria-pressed="true">Play</button><button data-tab="cups">Tournys</button><button data-tab="locker">Locker</button><button data-tab="profile">Profile</button><button data-tab="league">League</button></nav>
+<div id="feed" role="status"></div>
+<section id="hubpanel" hidden></section>
+<section class="lobby" id="lobby">
+  <section class="player"><div class="ticket">GAMERHOLIC.FUN <span>PRACTICE STARTER</span></div>
+  <canvas id="portrait" width="240" height="162" aria-label="Selected player's appearance"></canvas>
+  <div class="pick"><button id="prev" aria-label="Previous player">‹</button><label>ROSTER ID <input id="pick" type="number" inputmode="numeric" min="1" max="3000" value="1"></label><button id="next" aria-label="Next player">›</button></div>
+  </section><section class="brief"><small>ARCADE BASKETBALL</small><h1>Hit the<br><em>court.</em></h1><div class="game-actions"><button id="run" class="primary"><span>Arcade Run</span><small>vs CPU</small></button><button id="host"><span>Heads Up</span><small>Create room</small></button><button id="rank">Ranked queue</button>
+<label class="join-box"><input id="invite" maxlength="8" placeholder="Room code" aria-label="Room code"><button id="join">Join</button></label><button id="start">CPU practice</button></div><details class="starter-info"><summary>Practice starter attributes</summary><p id="traits"></p><div id="stats"></div><p class="note">Practice token balances</p><button id="save" class="subtle">Save portrait</button></details></section>
+</section>
+<section id="match" hidden aria-label="Basketball match">
+<div class="score"><strong id="home"></strong><div class="clocks"><label>GAME <b id="clock"></b></label><label>SHOT <b id="shot-clock"></b></label></div><strong id="away"></strong></div>
+<div id="reaction-card" hidden aria-hidden="true"><canvas id="reaction-face" width="118" height="104"></canvas><strong></strong></div><div class="floor"><canvas id="court" width="920" height="530" aria-label="Basketball court"></canvas></div>
+<p id="status" role="status"></p><div class="keylegend">WASD / arrows · Move　 Space · Shoot / Block　 J · Pass　 K · Dunk / Steal　 L · Lob　 O · Glass　 T · Tactics　 Shift · Burst</div>
+<div class="deck"><div class="movebank"><div id="stick" aria-label="Drag to move"><i></i></div></div>
+<div class="buttons"><button id="burst" data-action="burst" data-bind="Shift">Burst</button><button data-action="pass" data-bind="J">Pass</button><button data-action="shoot" data-bind="Space" class="primary">Shoot</button><button data-action="lob" data-bind="L">Lob</button><button data-action="dunk" data-bind="K">Dunk</button><button data-action="glass" data-bind="O">Glass</button><button id="moves" aria-expanded="false" data-bind="C / V / B" hidden>Moves</button><button class="skill" data-bind="C" data-action="cross" hidden>Cross</button><button class="skill" data-bind="V" data-action="stepback" hidden>Step-back</button><button class="skill" data-bind="B" data-action="euro" hidden>Euro</button><button id="scheme" data-bind="T" aria-label="Change defensive call">Pressure</button></div></div>
+
+</section></main>
+<dialog id="menu" aria-labelledby="menu-title">
+<div class="timeout-top"><span class="league-shield">CBL</span><span id="menu-copy"></span></div>
+<h2 id="menu-title">Timeout</h2>
+<div class="timeout-board"><div><small>VOLT</small><b id="menu-volt">0</b></div><strong id="menu-clock">5:00</strong><div><small>HEAT</small><b id="menu-heat">0</b></div></div>
+<button id="resume" class="primary">Back to court</button>
+<div class="timeout-tools"><button id="sound" aria-pressed="true">Sound on</button><button id="expand" hidden>Full screen</button></div>
+<details id="playbook"><summary>Playbook</summary><dl><dt>Move</dt><dd>Stick / WASD / arrows</dd><dt>Shoot · block</dt><dd>Space</dd><dt>Dunk · steal</dt><dd>K</dd><dt>Pass · switch</dt><dd>J</dd><dt>Burst</dt><dd>Shift</dd><dt>Lob · glass</dt><dd>L / O</dd><dt>Crossover / behind back</dt><dd>C · aim up/down</dd><dt>Step-back shot</dt><dd>V</dd><dt>Euro layup</dt><dd>B · near rim</dd><dt>Defense</dt><dd>T</dd></dl></details>
+<button id="leave">Back to roster</button></dialog>
+<dialog id="scouting" aria-labelledby="scout-name"><button id="close-scout" aria-label="Close baller details">×</button><div id="scout-body"></div></dialog>
+<script src="court-rules.js"></script><script src="arena.js"></script><script src="game.js"></script><script src="mobile.js"></script><script src="collection-traits.js"></script><script src="online.js"></script>
+</body></html>

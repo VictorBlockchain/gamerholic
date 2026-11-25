@@ -12,8 +12,7 @@ import {
 } from "./canisters";
 import { dexstaMediaIdl, dexstaXftIdl } from "./dexsta-xft-idl";
 
-function envOr(key: string, fallback = ""): string {
-  const v = process.env[key];
+function envOr(v: string | undefined, fallback = ""): string {
   return v && v.trim().length > 0 ? v.trim() : fallback;
 }
 
@@ -24,25 +23,25 @@ const useMainnet =
 
 /** Dexsta XFT canister (local defaults match dexsta .dfx) */
 export const DEXSTA_XFT_ID = envOr(
-  "NEXT_PUBLIC_DEXSTA_XFT_CANISTER_ID",
+  process.env.NEXT_PUBLIC_DEXSTA_XFT_CANISTER_ID,
   envOr(
-    "NEXT_PUBLIC_XFT_CANISTER_ID",
+    process.env.NEXT_PUBLIC_XFT_CANISTER_ID,
     useMainnet ? "nj5wo-siaaa-aaaaf-qc3mq-cai" : "uzt4z-lp777-77774-qaabq-cai",
   ),
 );
 
 export const DEXSTA_MEDIA_ID = envOr(
-  "NEXT_PUBLIC_DEXSTA_MEDIA_CANISTER_ID",
+  process.env.NEXT_PUBLIC_DEXSTA_MEDIA_CANISTER_ID,
   envOr(
-    "NEXT_PUBLIC_MEDIA_CANISTER_ID",
+    process.env.NEXT_PUBLIC_MEDIA_CANISTER_ID,
     useMainnet ? "nsykl-iqaaa-aaaaf-qc3oa-cai" : "vg3po-ix777-77774-qaafa-cai",
   ),
 );
 
 /** Optional HTTPS Dexsta app API (e.g. http://localhost:3000) */
 export const DEXSTA_API_URL = envOr(
-  "NEXT_PUBLIC_DEXSTA_API_URL",
-  envOr("NEXT_PUBLIC_DEXSTA_APP_URL", ""),
+  process.env.NEXT_PUBLIC_DEXSTA_API_URL,
+  envOr(process.env.NEXT_PUBLIC_DEXSTA_APP_URL, ""),
 ).replace(/\/$/, "");
 
 export type DexstaOwnedXft = {
@@ -113,19 +112,19 @@ export function toDisplayImageUrl(uri: string | null | undefined): string | null
     const parts = u.replace("media://", "").split("/").filter(Boolean);
     if (parts.length < 2) return null;
     const canisterId = parts[0];
-    const assetIdStr = parts[parts.length - 1];
+    const path = parts[1] === "gen" ? parts.slice(1).join("/") : "asset/" + parts[parts.length - 1];
     try {
       const host = getIcHost();
       if (isLocalHost(host)) {
         const port = host.includes(":")
           ? host.split(":").pop() || "4943"
           : "4943";
-        return `http://${canisterId}.localhost:${port}/asset/${assetIdStr}`;
+        return `http://${canisterId}.localhost:${port}/${path}`;
       }
     } catch {
       /* fall through */
     }
-    return `https://${canisterId}.raw.icp0.io/asset/${assetIdStr}`;
+    return `https://${canisterId}.raw.icp0.io/${path}`;
   }
   return u;
 }
@@ -137,7 +136,7 @@ export function isDexstaXftConfigured(): boolean {
 async function createXftActor(identity?: Identity | null) {
   if (!isDexstaXftConfigured()) return null;
   const agent = await createAgent(identity);
-  return Actor.createActor(dexstaXftIdl as never, {
+  return Actor.createActor(() => dexstaXftIdl, {
     agent,
     canisterId: DEXSTA_XFT_ID,
   }) as any;
@@ -146,7 +145,7 @@ async function createXftActor(identity?: Identity | null) {
 async function createMediaActor(identity?: Identity | null) {
   if (!DEXSTA_MEDIA_ID || DEXSTA_MEDIA_ID.length < 5) return null;
   const agent = await createAgent(identity);
-  return Actor.createActor(dexstaMediaIdl as never, {
+  return Actor.createActor(() => dexstaMediaIdl, {
     agent,
     canisterId: DEXSTA_MEDIA_ID,
   }) as any;
@@ -255,6 +254,7 @@ async function hydrateOne(
   tokenId: number,
   forceGameAsset: boolean | null,
   identity?: Identity | null,
+  includeEditions = false,
 ): Promise<DexstaOwnedXft | null> {
   try {
     const actor = await createXftActor(identity);
@@ -332,7 +332,7 @@ async function hydrateOne(
     }
 
     // Only media (type 8) for profile gallery
-    if (xftType !== 0 && xftType !== 8) return null;
+    if (xftType !== 0 && xftType !== 8 && !(includeEditions && xftType === 10)) return null;
     // If we couldn't read type, still include if forced game asset list
     if (xftType === 0 && forceGameAsset !== true) {
       // try continue — unknown type might still be media after media resolve
@@ -347,8 +347,7 @@ async function hydrateOne(
       imageUrl = toDisplayImageUrl(uri);
     }
 
-    // Drop non-media when type known and not 8
-    if (xftType !== 0 && xftType !== 8) return null;
+
 
     // Default unknown type rows from game-asset list as type 8
     if (xftType === 0 && forceGameAsset === true) xftType = 8;
@@ -396,6 +395,7 @@ async function mapPool<T, R>(
 async function fetchViaApi(
   ownerText: string,
   gameAssetsOnly: boolean,
+  includeEditions = false,
 ): Promise<DexstaOwnedXft[] | null> {
   if (!DEXSTA_API_URL) return null;
   try {
@@ -417,7 +417,7 @@ async function fetchViaApi(
     const out: DexstaOwnedXft[] = [];
     for (const x of json.xfts) {
       const xftType = toNum(x.xftType);
-      if (!gameAssetsOnly && xftType !== 0 && xftType !== 8) continue;
+      if (!gameAssetsOnly && xftType !== 0 && xftType !== 8 && !(includeEditions && xftType === 10)) continue;
       const tokenId = toNum(x.xftId ?? x.id);
       if (tokenId < 0) continue;
       const gameAsset = Boolean(x.game_asset ?? x.gameAsset ?? gameAssetsOnly);
@@ -450,16 +450,17 @@ export async function listOwnedMediaXfts(
   ownerText: string,
   identity?: Identity | null,
   limit = 40,
+  includeEditions = false,
 ): Promise<DexstaOwnedXft[]> {
   if (!ownerText || ownerText.includes("demo")) {
     // Demo principal won't own chain assets — try API/canister anyway if real principal shape
     if (ownerText.includes("demo")) return [];
   }
 
-  const viaApi = await fetchViaApi(ownerText, false);
+  const viaApi = await fetchViaApi(ownerText, false, includeEditions);
   if (viaApi) {
     return viaApi
-      .filter((x) => x.xftType === 8)
+      .filter((x) => (x.xftType === 8 || (includeEditions && x.xftType === 10)))
       .slice(0, limit);
   }
 
@@ -481,10 +482,10 @@ export async function listOwnedMediaXfts(
       .slice(0, Math.min(60, limit * 2));
 
     const hydrated = await mapPool(refs, 4, (ref) =>
-      hydrateOne(ref.contract, ref.tokenId, null, identity),
+      hydrateOne(ref.contract, ref.tokenId, null, identity, includeEditions),
     );
     return hydrated
-      .filter((x): x is DexstaOwnedXft => x != null && x.xftType === 8)
+      .filter((x): x is DexstaOwnedXft => x != null && (x.xftType === 8 || (includeEditions && x.xftType === 10)))
       .slice(0, limit);
   } catch (e) {
     console.warn("[dexsta-xft] listOwnedMediaXfts failed", e);
@@ -580,6 +581,7 @@ export async function listOwnedGameAssetsForLabel(
 export async function loadProfileMediaPortfolio(
   ownerText: string,
   identity?: Identity | null,
+  includeEditions = false,
 ): Promise<ProfileMediaPortfolio> {
   if (!ownerText?.trim()) {
     return { gameAssets: [], mediaXfts: [], all: [], source: "empty" };
@@ -587,7 +589,7 @@ export async function loadProfileMediaPortfolio(
 
   const [gameAssets, mediaXfts] = await Promise.all([
     listOwnedGameAssetXfts(ownerText, identity),
-    listOwnedMediaXfts(ownerText, identity),
+    listOwnedMediaXfts(ownerText, identity, 40, includeEditions),
   ]);
 
   const seen = new Set<string>();
@@ -616,6 +618,33 @@ export async function loadProfileMediaPortfolio(
     all,
     source,
   };
+}
+
+/**
+ * Resolve Dexsta Lead Label display names by id (for matching the admin-set
+ * CBL collection name against a wallet's linked labels).
+ */
+export async function getLabelNames(
+  ids: number[],
+  identity?: Identity | null,
+): Promise<Record<number, string>> {
+  const wanted = [...new Set(ids.map((n) => Math.floor(Number(n) || 0)).filter((n) => n > 0))];
+  const out: Record<number, string> = {};
+  if (!wanted.length || !isDexstaXftConfigured()) return out;
+  try {
+    const actor = await createXftActor(identity);
+    if (!actor?.getLabelTextById) return out;
+    await Promise.all(
+      wanted.map(async (id) => {
+        const raw = await actor.getLabelTextById(BigInt(id));
+        const text = unwrapOpt<string>(raw);
+        if (text) out[id] = String(text);
+      }),
+    );
+  } catch (e) {
+    console.warn("[dexsta-xft] getLabelNames failed", e);
+  }
+  return out;
 }
 
 export type LabelAuthorityRole = "owner" | "operator";

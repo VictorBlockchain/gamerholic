@@ -4,20 +4,7 @@ import Link from "next/link";
 import { Box, Flex, Grid, Heading, HStack, Text } from "@chakra-ui/react";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { ATTRIBUTES } from "@/lib/attributes";
-import { ART } from "@/lib/art";
 import { GhButton } from "@/components/ui";
-
-/** Soft art cycle behind attribute tiles */
-const BG_CYCLE = [
-  ART.battle,
-  ART.arcadeFriends,
-  ART.headsUp,
-  ART.teamWin,
-  ART.teamHighfive,
-  ART.hero,
-  ART.gear,
-  ART.arcade,
-] as const;
 
 /**
  * “Assets As Attributes” — gaming currency row with per-tile background art.
@@ -83,8 +70,7 @@ export function AttributesCurrencyRow() {
         }}
         gap="phi2"
       >
-        {ATTRIBUTES.map((a, i) => {
-          const bg = BG_CYCLE[i % BG_CYCLE.length];
+        {ATTRIBUTES.map((a) => {
           return (
             <Box
               key={a.id}
@@ -100,17 +86,24 @@ export function AttributesCurrencyRow() {
                 boxShadow: `0 0 0 1px ${a.color}88, 0 12px 32px -12px ${a.color}66`,
               }}
             >
+              <Box
+                position="absolute"
+                inset="0"
+                bg="#100818"
+                backgroundImage="linear-gradient(rgba(163,255,61,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(163,255,61,0.08) 1px, transparent 1px)"
+                backgroundSize="8px 8px"
+              />
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={bg}
+                src={a.icon}
                 alt=""
                 style={{
                   position: "absolute",
-                  inset: 0,
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  filter: "brightness(0.35) saturate(1.15)",
+                  width: "4.5rem",
+                  height: "4.5rem",
+                  right: "-0.4rem",
+                  bottom: "-0.5rem",
+                  opacity: 0.55,
                 }}
               />
               <Box

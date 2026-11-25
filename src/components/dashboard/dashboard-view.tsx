@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Flex,
@@ -46,6 +47,7 @@ import { useChat } from "@/components/chat/chat-context";
 import { excludeSelfChatUsers, type ChatUser } from "@/lib/chat/types";
 import { ChallengeQuickForm } from "./challenge-quick-form";
 import { MyArenaPanel } from "./my-arena-panel";
+import { CblShowcase } from "@/components/arcade/cbl-showcase";
 import { MyMarketsSection } from "./my-markets-section";
 import {
   GameFilterBar,
@@ -567,6 +569,11 @@ export function DashboardView() {
         </Grid>
       </Box>
 
+      {/* ── Crypto Ballers League ── */}
+      <Box className="gh-home-section">
+        <CblShowcase variant="dashboard" />
+      </Box>
+
       {/* ── My arena ── */}
       <Box className="gh-home-section">{user ? <MyArenaPanel user={user} /> : null}</Box>
 
@@ -1058,15 +1065,7 @@ export function DashboardView() {
                             flexShrink={0}
                             bg="blackAlpha.500"
                           >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={resolveArcadeCoverUrl(row.imageUrl)}
-                              alt=""
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
-                              }}
+                            <GameCover src={resolveArcadeCoverUrl(row.imageUrl)}
                             />
                           </Box>
                           <Box minW="0" flex="1">

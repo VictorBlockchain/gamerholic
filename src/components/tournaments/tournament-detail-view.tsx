@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Flex,
@@ -76,9 +77,14 @@ import {
   type TournamentStatus,
 } from "@/lib/tournaments";
 import {
+  getCblBracket,
+  getTournamentParticipants,
   joinTournament,
   loadTournament,
+  reportCblFixture,
   setTournamentBetable,
+  startCblBracket,
+  type CblBracket,
 } from "@/lib/ic/tournament-service";
 import { isCanisterConfigured } from "@/lib/ic/canisters";
 import {
@@ -295,21 +301,14 @@ export function TournamentDetailView({ tournamentId }: { tournamentId: string })
         boxShadow="glow-prize"
       >
         <Box position="relative" h={{ base: "10rem", md: "13rem" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <GameCover
             src={t.coverUrl}
-            alt=""
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              filter: "brightness(0.48) saturate(1.15)",
-            }}
+            style={{ filter: "brightness(0.48) saturate(1.15)" }}
           />
           <Box
             position="absolute"
             inset="0"
-            bg="linear-gradient(180deg, rgba(7,6,18,0.2) 0%, rgba(7,6,18,0.55) 40%, rgba(7,6,18,0.96) 100%)"
+            bg="linear-gradient(180deg, transparent 0%, rgba(7,6,18,0.12) 48%, rgba(7,6,18,0.94) 100%)"
           />
           <HStack
             position="absolute"
@@ -653,8 +652,14 @@ export function TournamentDetailView({ tournamentId }: { tournamentId: string })
             label: isGroupPotTournament(t) ? "Table" : "Bracket",
             icon: <Swords size={13} />,
             content: (
-              <BracketPanel
-                t={t}
+              <VStack align="stretch" gap="phi4">
+                <CblBracketPanel
+                  t={t}
+                  isHost={isHost}
+                  identity={identity}
+                />
+                <BracketPanel
+                  t={t}
                 isHost={isHost}
                 onReportWinner={(matchId, winner) => {
                   patch({
@@ -678,7 +683,8 @@ export function TournamentDetailView({ tournamentId }: { tournamentId: string })
                     type: "success",
                   });
                 }}
-              />
+                />
+              </VStack>
             ),
           },
           {
@@ -1408,6 +1414,280 @@ function PlayersPanel({
   );
 }
 
+function shortName(value: string): string {
+  if (!value) return "TBD";
+  return value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value;
+}
+
+function cblRoundLabel(round: number, total: number): string {
+  const remaining = total - round;
+  if (remaining === 1) return "Final";
+  if (remaining === 2) return "Semifinals";
+  if (remaining === 3) return "Quarterfinals";
+  return `Round ${round + 1}`;
+}
+
+/**
+ * CBL Tourny bracket — the platform tournament's own heads-up fixtures.
+ * Round 1 is created from the join-order roster; each fixture is played in CBL
+ * and recorded from its settled challenge. Kept separate from the legacy
+ * bracket because that state cannot represent a round.
+ */
+function CblBracketPanel({
+  t,
+  isHost,
+  identity,
+}: {
+  t: TournamentDetail;
+  isHost: boolean;
+  identity: ReturnType<typeof useSession>["identity"];
+}) {
+  const [bracket, setBracket] = useState<CblBracket | null>(null);
+  const [participants, setParticipants] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [b, p] = await Promise.all([
+        getCblBracket(t.id, identity),
+        getTournamentParticipants(t.id, identity),
+      ]);
+      setBracket(b);
+      setParticipants(p);
+    } finally {
+      setLoading(false);
+    }
+  }, [t.id, identity]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const r = await startCblBracket(t.id, identity);
+      ghToast({
+        title: r.ok ? "CBL bracket started" : "Could not start the bracket",
+        description: r.ok
+          ? "Round 1 fixtures are open — both players accept, then play in CBL."
+          : r.err,
+        type: r.ok ? "success" : "error",
+      });
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const record = async (round: number, position: number) => {
+    setBusy(true);
+    try {
+      const r = await reportCblFixture(t.id, round, position, "", identity);
+      ghToast({
+        title: r.ok ? "Fixture recorded" : "Fixture not ready",
+        description: r.ok
+          ? "The winner advances and the next round opens when the round is complete."
+          : r.err,
+        type: r.ok ? "success" : "error",
+      });
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <GhSurface variant="glass" p="phi3">
+        <Text fontSize="sm" color="fg.muted">
+          Loading CBL bracket…
+        </Text>
+      </GhSurface>
+    );
+  }
+  if (bracket === null) return null; // canister without CBL bracket support
+
+  if (bracket.rounds.length === 0) {
+    const eligible = participants.length === 4 || participants.length === 8;
+    if (participants.length === 0 && !isHost) return null;
+    return (
+      <GhSurface variant="elevated" p="phi4" borderColor="attr.solid">
+        <HStack gap="2" mb="phi2" flexWrap="wrap">
+          <Swords size={16} />
+          <Text fontFamily="heading" fontWeight="extrabold">
+            CBL Tourny bracket
+          </Text>
+          <GhBadge tone="attr">4 or 8 players</GhBadge>
+        </HStack>
+        <Text fontSize="sm" color="fg.muted" lineHeight="1.5">
+          {eligible
+            ? t.status !== "open"
+              ? "This tournament already started without a CBL bracket."
+              : isHost
+                ? `Start the bracket for ${participants.length} players. Round 1 is created as heads-up challenges in join order; each fixture is played in CBL and recorded here.`
+                : `The host starts the CBL bracket for these ${participants.length} players.`
+            : `CBL Tournys need exactly 4 or 8 players — ${participants.length} registered so far.`}
+        </Text>
+        {isHost && eligible && t.status === "open" ? (
+          <GhButton
+            size="sm"
+            variant="attr"
+            mt="phi3"
+            onClick={() => void start()}
+            disabled={busy}
+          >
+            {busy ? "Starting…" : "Start CBL bracket"}
+          </GhButton>
+        ) : null}
+      </GhSurface>
+    );
+  }
+
+  const total = bracket.rounds.length;
+  return (
+    <GhSurface variant="elevated" p="phi4" borderColor="attr.solid">
+      <HStack justify="space-between" gap="2" mb="phi2" flexWrap="wrap">
+        <HStack gap="2">
+          <Swords size={16} />
+          <Text fontFamily="heading" fontWeight="extrabold">
+            CBL Tourny bracket
+          </Text>
+          <GhBadge tone="attr">{participants.length || "—"} players</GhBadge>
+        </HStack>
+        <GhButton size="xs" variant="ghost" onClick={() => void reload()}>
+          Refresh
+        </GhButton>
+      </HStack>
+      {bracket.champion ? (
+        <Box
+          mb="phi3"
+          p="phi2"
+          borderRadius="xl"
+          borderWidth="1px"
+          borderColor="attr.solid"
+          bg="attr.muted"
+        >
+          <Text fontSize="sm" fontWeight="bold">
+            Champion · {shortName(bracket.champion)}
+          </Text>
+        </Box>
+      ) : null}
+      <VStack align="stretch" gap="phi3">
+        {bracket.rounds.map((fixtures, round) => (
+          <Box key={round}>
+            <Text
+              fontSize="2xs"
+              color="fg.subtle"
+              fontWeight="bold"
+              textTransform="uppercase"
+              letterSpacing="0.14em"
+              mb="1"
+            >
+              {cblRoundLabel(round, total)}
+            </Text>
+            <Grid
+              templateColumns={{ base: "1fr", md: "repeat(2, 1fr)" }}
+              gap="phi2"
+            >
+              {fixtures.map((f, position) => {
+                const live = f.status === "open" || f.status === "live";
+                // Only a seated fixture (both players accepted) can be played.
+                const playable = f.status === "live" || f.status === "scored";
+                return (
+                  <Box
+                    key={f.challengeId}
+                    borderWidth="1px"
+                    borderColor={f.winner ? "attr.solid" : "border.default"}
+                    borderRadius="xl"
+                    p="phi2"
+                  >
+                    <HStack justify="space-between" gap="2">
+                      <Text
+                        fontSize="sm"
+                        fontWeight={f.winner === f.player1 ? "bold" : "normal"}
+                        color={
+                          f.winner && f.winner !== f.player1
+                            ? "fg.subtle"
+                            : "fg.default"
+                        }
+                      >
+                        {shortName(f.player1)}
+                      </Text>
+                      <Text fontSize="2xs" color="fg.subtle">
+                        vs
+                      </Text>
+                      <Text
+                        fontSize="sm"
+                        fontWeight={f.winner === f.player2 ? "bold" : "normal"}
+                        color={
+                          f.winner && f.winner !== f.player2
+                            ? "fg.subtle"
+                            : "fg.default"
+                        }
+                      >
+                        {shortName(f.player2)}
+                      </Text>
+                    </HStack>
+                    <HStack mt="2" justify="space-between" gap="2" flexWrap="wrap">
+                      <GhBadge
+                        tone={
+                          f.status === "settled"
+                            ? "success"
+                            : f.status === "disputed"
+                              ? "danger"
+                              : live
+                                ? "brand"
+                                : "muted"
+                        }
+                      >
+                        {f.status}
+                      </GhBadge>
+                      <HStack gap="phi2">
+                        {playable ? (
+                          <Link
+                            href={`/arcade/cbl/?challenge=${encodeURIComponent(f.challengeId)}`}
+                          >
+                            <Text
+                              fontSize="2xs"
+                              color="attr.fg"
+                              fontWeight="bold"
+                              fontFamily="heading"
+                            >
+                              Play CBL →
+                            </Text>
+                          </Link>
+                        ) : null}
+                        {f.status === "settled" && !f.winner ? (
+                          <GhButton
+                            size="xs"
+                            variant="soft"
+                            onClick={() => void record(round, position)}
+                            disabled={busy}
+                          >
+                            Record result
+                          </GhButton>
+                        ) : null}
+                        <Link href={challengeHref(f.challengeId)}>
+                          <Text fontSize="2xs" color="brand.fg">
+                            Challenge
+                          </Text>
+                        </Link>
+                      </HStack>
+                    </HStack>
+                  </Box>
+                );
+              })}
+            </Grid>
+          </Box>
+        ))}
+      </VStack>
+    </GhSurface>
+  );
+}
+
 function BracketPanel({
   t,
   isHost,
@@ -1734,16 +2014,30 @@ function MatchSlot({
               : "—"}
         </Text>
         {match.challengeId ? (
-          <Link href={challengeHref(match.challengeId)}>
-            <Text
-              fontSize="2xs"
-              color="brand.fg"
-              fontWeight="bold"
-              fontFamily="heading"
+          <HStack gap="2">
+            <Link
+              href={`/arcade/cbl/?challenge=${encodeURIComponent(match.challengeId)}`}
             >
-              Open challenge →
-            </Text>
-          </Link>
+              <Text
+                fontSize="2xs"
+                color="attr.fg"
+                fontWeight="bold"
+                fontFamily="heading"
+              >
+                Play CBL →
+              </Text>
+            </Link>
+            <Link href={challengeHref(match.challengeId)}>
+              <Text
+                fontSize="2xs"
+                color="brand.fg"
+                fontWeight="bold"
+                fontFamily="heading"
+              >
+                Open challenge →
+              </Text>
+            </Link>
+          </HStack>
         ) : null}
       </HStack>
     </Box>

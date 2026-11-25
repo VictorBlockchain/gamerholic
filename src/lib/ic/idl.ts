@@ -281,6 +281,44 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
       [],
     ),
     getTournamentInfo: I.Func([TournamentId], [I.Opt(TournamentInfo)], ["query"]),
+    /** Roster in join order (CBL bracket seeding). */
+    getTournamentParticipants: I.Func(
+      [TournamentId],
+      [I.Vec(Address)],
+      ["query"],
+    ),
+    /**
+     * CBL Tourny bracket: rounds of fixtures. A fixture is the tournament's own
+     * heads-up challenge, so its id is the challenge id.
+     */
+    getCblBracket: I.Func(
+      [TournamentId],
+      [
+        I.Record({
+          rounds: I.Vec(
+            I.Vec(
+              I.Record({
+                challengeId: ChallengeId,
+                player1: Address,
+                player2: Address,
+                winner: I.Opt(Address),
+                status: I.Text,
+              }),
+            ),
+          ),
+          champion: I.Opt(Address),
+        }),
+      ],
+      ["query"],
+    ),
+    /** Host/admin: create round-1 fixture challenges for a 4- or 8-player bracket. */
+    openCblBracket: I.Func([TournamentId], [I.Bool], []),
+    /** Record a fixture's settled outcome; derives the winner on-chain. Idempotent. */
+    reportCblFixture: I.Func(
+      [TournamentId, I.Nat, I.Nat, I.Text],
+      [I.Bool],
+      [],
+    ),
     listTournaments: I.Func(
       [],
       [I.Vec(I.Tuple(TournamentId, TournamentInfo))],
@@ -481,6 +519,30 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     /** Flat e8s charged when submitting a cabinet for testing (admin-set). */
     getArcadeSubmitFeeE8s: I.Func([], [I.Nat], ["query"]),
     setArcadeSubmitFeeE8s: I.Func([Address, I.Nat], [I.Bool], []),
+    /** USD-pegged paid-insert policy (USD micros, ICP/USD micros, derived e8s). */
+    getCblInsertPolicy: I.Func(
+      [],
+      [
+        I.Record({
+          usdMicros: I.Nat,
+          icpUsdMicros: I.Nat,
+          feeE8s: I.Nat,
+          paused: I.Bool,
+        }),
+      ],
+      ["query"],
+    ),
+    setArcadeInsertUsdMicros: I.Func([Address, I.Nat], [I.Bool], []),
+    /** CBL player collection label ("" = demo mode). */
+    getCblPlayerLabel: I.Func([], [I.Text], ["query"]),
+    setCblPlayerLabel: I.Func([Address, I.Text], [I.Bool], []),
+    setArcadeIcpUsdMicros: I.Func([Address, I.Nat], [I.Bool], []),
+    /** Paid CBL insert: amount derived on-chain from the USD policy. */
+    debitCblInsertNativeICP: I.Func(
+      [I.Text],
+      [I.Record({ ok: I.Bool, err: I.Text, amount: I.Nat })],
+      [],
+    ),
     feeRecipient_: I.Func([], [Address], ["query"]),
     setFeeRecipient: I.Func([Address, Address], [I.Bool], []),
     /** Native ICP: play sub → challenge escrow */

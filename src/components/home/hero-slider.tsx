@@ -13,7 +13,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { GhBadge, GhButton } from "@/components/ui";
-import { ART } from "@/lib/art";
+import { GameScene, type GameSceneId } from "@/components/home/game-art";
 
 const SLIDES = [
   {
@@ -35,8 +35,8 @@ const SLIDES = [
     badges: ["Host fee bps", "Room take", "Non-custodial"],
     cta: { label: "Start hosting", href: "/host", icon: Trophy },
     secondary: { label: "How hosting works", href: "#why" },
-    image: ART.teamWin,
-    imageLabel: "Squads · tournaments · payouts",
+    scene: "tournament" as GameSceneId,
+    imageLabel: "Brackets · trophies · host cut",
   },
   {
     id: "arcade",
@@ -55,8 +55,8 @@ const SLIDES = [
     badges: ["Try fee", "Fail bank", "Defend the crown"],
     cta: { label: "Defend your crown", href: "/arcade", icon: Joystick },
     secondary: { label: "See boards", href: "/arcade" },
-    image: ART.arcadeFriends,
-    imageLabel: "Arcade · friends · competition",
+    scene: "arcade" as GameSceneId,
+    imageLabel: "Cabinet · high score · coins",
   },
   {
     id: "battle",
@@ -75,8 +75,8 @@ const SLIDES = [
     badges: ["XFTs = NFT 2.0", "Attribute tokens", "Loadouts", "VS duels"],
     cta: { label: "Enter battle", href: "/battle", icon: Crosshair },
     secondary: { label: "Attributes", href: "/attributes" },
-    image: ART.battle,
-    imageLabel: "Attribute fighters · loadouts",
+    scene: "battle" as GameSceneId,
+    imageLabel: "Crests · loadouts · duels",
   },
   {
     id: "play",
@@ -95,8 +95,8 @@ const SLIDES = [
     badges: ["Escrow", "1v1", "ICP native"],
     cta: { label: "Find a match", href: "/challenges", icon: Swords },
     secondary: { label: "Connect wallet", href: "/wallet" },
-    image: ART.headsUp,
-    imageLabel: "Heads-up · stakes · friends",
+    scene: "headsUp" as GameSceneId,
+    imageLabel: "Pads · stakes · 1v1",
   },
 ] as const;
 
@@ -170,16 +170,7 @@ export function HeroSlider() {
           borderWidth="1px"
           borderColor="border.default"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={slide.image}
-            alt=""
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-            }}
-          />
+          <GameScene scene={slide.scene} />
           <Box
             position="absolute"
             inset="0"
@@ -404,19 +395,7 @@ export function HeroSlider() {
           borderWidth="1px"
           borderColor="border.default"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={slide.image}
-            alt=""
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              minHeight: "100%",
-              position: "absolute",
-              inset: 0,
-            }}
-          />
+          <GameScene scene={slide.scene} />
           <Box
             position="absolute"
             inset="0"

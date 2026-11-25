@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Flex,
@@ -345,16 +346,9 @@ export function GroupHubView({ roomId }: { roomId: string }) {
       >
         <Box position="relative" h={{ base: "9rem", md: "12rem" }}>
           {room.coverUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <GameCover
               src={room.coverUrl}
-              alt=""
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                filter: "brightness(0.45) saturate(1.2)",
-              }}
+              style={{ filter: "brightness(0.45) saturate(1.2)" }}
             />
           ) : (
             <Box
@@ -366,7 +360,7 @@ export function GroupHubView({ roomId }: { roomId: string }) {
           <Box
             position="absolute"
             inset="0"
-            bg="linear-gradient(180deg, transparent 20%, rgba(8,6,18,0.92) 100%)"
+            bg="linear-gradient(180deg, transparent 0%, transparent 46%, rgba(8,6,18,0.92) 100%)"
           />
           <HStack
             position="absolute"
@@ -430,12 +424,7 @@ export function GroupHubView({ roomId }: { roomId: string }) {
               justifyContent="center"
             >
               {room.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={room.avatarUrl}
-                  alt=""
-                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                />
+                <GameCover src={room.avatarUrl} />
               ) : (
                 <Users size={36} color="var(--gh-colors-brand-fg)" />
               )}
@@ -2464,10 +2453,8 @@ function HostEditPanel({
         position="relative"
         h="7rem"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <GameCover
           src={coverUrl || GROUP_COVER_DEFAULT}
-          alt=""
           style={{
             width: "100%",
             height: "100%",
@@ -2487,12 +2474,7 @@ function HostEditPanel({
           overflow="hidden"
           bg="bg.elevated"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={avatarUrl || GROUP_AVATAR_DEFAULT}
-            alt=""
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
+          <GameCover src={avatarUrl || GROUP_AVATAR_DEFAULT} />
         </Box>
         <Text
           position="absolute"
@@ -2548,11 +2530,7 @@ function HostEditPanel({
                 _hover={{ opacity: 1, borderColor: "prize.solid" }}
                 title={c.label}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={c.url}
-                  alt={c.label}
-                  style={{
+                <GameCover src={c.url} alt={c.label} style={{
                     width: "100%",
                     height: "100%",
                     objectFit: "cover",
@@ -2617,11 +2595,7 @@ function HostEditPanel({
                 _hover={{ opacity: 1, borderColor: "live.solid" }}
                 title={a.label}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={a.url}
-                  alt={a.label}
-                  style={{
+                <GameCover src={a.url} alt={a.label} style={{
                     width: "100%",
                     height: "100%",
                     objectFit: "cover",

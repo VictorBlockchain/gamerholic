@@ -10,6 +10,7 @@ import {
   VStack,
 } from "@chakra-ui/react";
 import { ModeHeader } from "@/components/spectacle/mode-header";
+import { GameCover } from "@/components/home/game-art";
 import {
   GhBadge,
   GhButton,
@@ -301,21 +302,14 @@ function RoomLobbyCard({ room: r }: { room: EsportsRoom }) {
       >
         {/* Cover banner */}
         <Box position="relative" h="7.5rem" flexShrink={0}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <GameCover
             src={cover}
-            alt=""
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              filter: "brightness(0.55) saturate(1.15)",
-            }}
+            style={{ filter: "brightness(0.55) saturate(1.15)" }}
           />
           <Box
             position="absolute"
             inset="0"
-            bg="linear-gradient(180deg, rgba(8,6,18,0.15) 0%, rgba(8,6,18,0.92) 100%)"
+            bg="linear-gradient(180deg, transparent 0%, transparent 42%, rgba(8,6,18,0.88) 100%)"
           />
           <Box
             position="absolute"
@@ -369,12 +363,7 @@ function RoomLobbyCard({ room: r }: { room: EsportsRoom }) {
               alignItems="center"
               justifyContent="center"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={avatar}
-                alt=""
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
+              <GameCover src={avatar} />
             </Box>
             <Box minW="0" flex="1" pb="0.5">
               <Text

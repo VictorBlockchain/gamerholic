@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { GhBadge, GhButton } from "@/components/ui";
 import { CountUp } from "@/components/spectacle/count-up";
-import { ART } from "@/lib/art";
+import { GameScene } from "@/components/home/game-art";
 
 /**
  * Free Tournament + Community Vault —
@@ -40,24 +40,12 @@ export function FreeTournamentVault({
       minH={{ base: "auto", lg: "22rem" }}
       boxShadow="glow-attr"
     >
-      {/* Background art */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={ART.teamWin}
-        alt=""
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          objectFit: "cover",
-          filter: "brightness(0.28) saturate(1.1)",
-        }}
-      />
+      <GameScene scene="tournament" />
       <Box
         position="absolute"
         inset="0"
-        bg="linear-gradient(105deg, rgba(13,11,26,0.92) 0%, rgba(13,11,26,0.78) 45%, rgba(139,92,246,0.25) 100%)"
+        pointerEvents="none"
+        bg="linear-gradient(105deg, rgba(13,11,26,0.94) 0%, rgba(13,11,26,0.82) 42%, rgba(13,11,26,0.28) 100%)"
       />
       <Box
         position="absolute"

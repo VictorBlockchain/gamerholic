@@ -5,6 +5,7 @@ import { Box, Flex, Heading, HStack, Text, VStack } from "@chakra-ui/react";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight } from "lucide-react";
 import { GhBadge, GhButton } from "@/components/ui";
+import { GameScene, type GameSceneId } from "@/components/home/game-art";
 
 type Tone = "brand" | "prize" | "attr" | "live";
 
@@ -12,7 +13,7 @@ type Tone = "brand" | "prize" | "attr" | "live";
  * Full-bleed game “level select” panel — image + clear selling copy.
  */
 export function FeaturePanel({
-  image,
+  scene,
   tone,
   kicker,
   title,
@@ -23,7 +24,7 @@ export function FeaturePanel({
   icon: Icon,
   reverse,
 }: {
-  image: string;
+  scene: GameSceneId;
   tone: Tone;
   kicker: string;
   title: string;
@@ -76,33 +77,24 @@ export function FeaturePanel({
           minH={{ base: "14rem", sm: "18rem", lg: "auto" }}
           overflow="hidden"
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={image}
-            alt=""
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-            }}
-          />
+          <GameScene scene={scene} />
           <Box
             position="absolute"
             inset="0"
             bg={
               reverse
-                ? "linear-gradient(90deg, transparent 40%, rgba(11,14,20,0.92) 100%)"
-                : "linear-gradient(270deg, transparent 40%, rgba(11,14,20,0.92) 100%)"
+                ? "linear-gradient(90deg, transparent 62%, rgba(11,14,20,0.72) 100%)"
+                : "linear-gradient(270deg, transparent 62%, rgba(11,14,20,0.72) 100%)"
             }
             display={{ base: "none", lg: "block" }}
+            pointerEvents="none"
           />
           <Box
             position="absolute"
             inset="0"
-            bg="linear-gradient(180deg, transparent 45%, rgba(11,14,20,0.88) 100%)"
+            bg="linear-gradient(180deg, transparent 62%, rgba(11,14,20,0.8) 100%)"
             display={{ base: "block", lg: "none" }}
+            pointerEvents="none"
           />
           {/* Corner HUD frame */}
           <Box

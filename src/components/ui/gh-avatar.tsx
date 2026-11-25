@@ -1,6 +1,7 @@
 "use client";
 
 import { Box, Text, type BoxProps } from "@chakra-ui/react";
+import { GameCover } from "@/components/home/game-art";
 
 export type GhAvatarProps = BoxProps & {
   name?: string;
@@ -69,12 +70,7 @@ export function GhAvatar({
         justifyContent="center"
       >
         {src ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={src}
-            alt={name ?? ""}
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
+          <GameCover src={src} alt={name ?? ""} />
         ) : (
           <Text
             fontFamily="heading"

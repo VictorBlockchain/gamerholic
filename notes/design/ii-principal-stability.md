@@ -1,8 +1,8 @@
 # Internet Identity — stable principals & mainnet host
 
 **Status:** live on Gamerholic (2026-08-04)  
-**Updated:** 2026-08-04  
-**Related:** [mainnet-migration.md](./mainnet-migration.md) · [icrc1-transfers-and-errors.md](./icrc1-transfers-and-errors.md)
+**Updated:** 2026-08-27  
+**Related:** [mainnet-migration.md](./mainnet-migration.md) · [icrc1-transfers-and-errors.md](./icrc1-transfers-and-errors.md) · [device-sync/architecture.md](./device-sync/architecture.md) (same II on id.ai; no in-app pair codes)
 
 ---
 
@@ -71,6 +71,14 @@ dfx deploy gh_assets --network ic
 ```
 
 After deploy: hard-refresh **https://gamerholic.fun**, Connect once if epoch wiped, confirm principal stable.
+
+## Phone + desktop (same II)
+
+Play ICP is `f(principal)`. A second II on the desktop looks like a new empty wallet — that is not a Gamerholic bug.
+
+Users add the computer to the **same Internet Identity** on [id.ai](https://id.ai) (Access methods → Add new, or iCloud Keychain). They do not pair two IIs inside the app.
+
+CLI as that wallet: [id.ai Settings](https://id.ai/manage/settings) → **CLI access**, then `icp identity link web gamerholic --app gamerholic.fun`. Do not `dfx identity new` for the player’s wallet. Expired delegation: `icp identity reauth gamerholic`.
 
 ### Do **not**
 

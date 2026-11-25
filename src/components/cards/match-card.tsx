@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { Box, Flex, HStack, Text } from "@chakra-ui/react";
+import { GameCover } from "@/components/home/game-art";
 import {
   Swords,
   Trophy,
@@ -796,12 +797,7 @@ function ChallengerSlot({
         justifyContent="center"
       >
         {challenger.avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={challenger.avatarUrl}
-            alt=""
-            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-          />
+          <GameCover src={challenger.avatarUrl} />
         ) : (
           <Text
             fontFamily="heading"

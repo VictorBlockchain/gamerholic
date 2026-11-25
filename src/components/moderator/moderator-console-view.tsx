@@ -70,6 +70,8 @@ import {
   getTreasurySummary,
   listTreasuryTransactions,
   setArcadePlatformFeeBps,
+  setArcadeInsertUsdMicros,
+  setArcadeIcpUsdMicros,
   setArcadeSubmitFeeIcp,
   setHeadsUpPlatformFeeBps,
   setPlatformFeePrincipal,
@@ -80,6 +82,7 @@ import {
   type FeePolicy,
   type TreasuryTx,
 } from "@/lib/ic/fees-service";
+import { getCblPlayerLabel, setCblPlayerLabel } from "@/lib/ic/cbl-config";
 import { PAYOUT_POLICY } from "@/lib/ic/settlement-service";
 import { AdminShopPanel } from "@/components/shop/admin-shop-panel";
 import {
@@ -151,6 +154,9 @@ export function ModeratorConsoleView() {
     arcadePlatformFeeBps: 150,
     arcadeSubmitFeeIcp: 0.01,
     arcadeSubmitFeeE8s: 1_000_000,
+    cblInsertUsd: 0.25,
+    cblIcpUsdRate: 5,
+    cblInsertFeeIcp: 0.05,
     platformXftId: 0,
     platformBagPrincipal: "",
     platformFeePrincipal: "",
@@ -158,6 +164,9 @@ export function ModeratorConsoleView() {
   });
   const [arcadeBpsInput, setArcadeBpsInput] = useState("150");
   const [arcadeSubmitIcpInput, setArcadeSubmitIcpInput] = useState("0.01");
+  const [cblUsdInput, setCblUsdInput] = useState("0.25");
+  const [cblRateInput, setCblRateInput] = useState("5");
+  const [cblLabelInput, setCblLabelInput] = useState("");
   const [headsUpBpsInput, setHeadsUpBpsInput] = useState("1000");
   const [tournamentBpsInput, setTournamentBpsInput] = useState("500");
   const [platformXftInput, setPlatformXftInput] = useState("0");
@@ -210,6 +219,19 @@ export function ModeratorConsoleView() {
         Number.isFinite(policy.arcadeSubmitFeeIcp)
           ? String(policy.arcadeSubmitFeeIcp)
           : "0.01",
+      );
+      setCblUsdInput(
+        Number.isFinite(policy.cblInsertUsd)
+          ? String(policy.cblInsertUsd)
+          : "0.25",
+      );
+      setCblRateInput(
+        Number.isFinite(policy.cblIcpUsdRate)
+          ? String(policy.cblIcpUsdRate)
+          : "5",
+      );
+      void getCblPlayerLabel(identity).then((value) =>
+        setCblLabelInput(value || ""),
       );
       setHeadsUpBpsInput(String(policy.headsUpPlatformFeeBps ?? 1000));
       setTournamentBpsInput(String(policy.tournamentPlatformFeeBps ?? 500));
@@ -783,6 +805,12 @@ export function ModeratorConsoleView() {
                   setArcadeBpsInput={setArcadeBpsInput}
                   arcadeSubmitIcpInput={arcadeSubmitIcpInput}
                   setArcadeSubmitIcpInput={setArcadeSubmitIcpInput}
+                  cblUsdInput={cblUsdInput}
+                  setCblUsdInput={setCblUsdInput}
+                  cblRateInput={cblRateInput}
+                  setCblRateInput={setCblRateInput}
+                  cblLabelInput={cblLabelInput}
+                  setCblLabelInput={setCblLabelInput}
                   headsUpBpsInput={headsUpBpsInput}
                   setHeadsUpBpsInput={setHeadsUpBpsInput}
                   tournamentBpsInput={tournamentBpsInput}
@@ -1741,6 +1769,12 @@ function FeesPanel({
   setArcadeBpsInput,
   arcadeSubmitIcpInput,
   setArcadeSubmitIcpInput,
+  cblUsdInput,
+  setCblUsdInput,
+  cblRateInput,
+  setCblRateInput,
+  cblLabelInput,
+  setCblLabelInput,
   headsUpBpsInput,
   setHeadsUpBpsInput,
   tournamentBpsInput,
@@ -1765,6 +1799,12 @@ function FeesPanel({
   setArcadeBpsInput: (v: string) => void;
   arcadeSubmitIcpInput: string;
   setArcadeSubmitIcpInput: (v: string) => void;
+  cblUsdInput: string;
+  setCblUsdInput: (v: string) => void;
+  cblRateInput: string;
+  setCblRateInput: (v: string) => void;
+  cblLabelInput: string;
+  setCblLabelInput: (v: string) => void;
   headsUpBpsInput: string;
   setHeadsUpBpsInput: (v: string) => void;
   tournamentBpsInput: string;
@@ -1808,6 +1848,18 @@ function FeesPanel({
           ? "free"
           : `${formatIcpShort(policy.arcadeSubmitFeeIcp)} ICP`,
       hint: `${policy.arcadeSubmitFeeE8s} e8s`,
+    },
+    {
+      label: "CBL collection",
+      value: cblLabelInput.trim() ? cblLabelInput.trim() : "demo mode",
+      hint: cblLabelInput.trim()
+        ? "players are XFTs from this Dexsta label"
+        : "no collection set — CPU-only demo players",
+    },
+    {
+      label: "CBL paid insert",
+      value: `$${policy.cblInsertUsd.toFixed(2)} ≈ ${formatIcpShort(policy.cblInsertFeeIcp)} ICP`,
+      hint: `${policy.cblIcpUsdRate.toFixed(2)} USD/ICP · derived on-chain`,
     },
     {
       label: "Host (when present)",
@@ -1926,6 +1978,93 @@ function FeesPanel({
         setStep(0);
         const ok = await setArcadeSubmitFeeIcp(caller, icp, identity);
         if (!ok) throw new Error("setArcadeSubmitFeeE8s failed — admin flag?");
+        setStep(1);
+        onSaved();
+      },
+    });
+  };
+
+  const saveCblInsert = () => {
+    if (!requireAdmin()) return;
+    const usd = parseFloat(cblUsdInput);
+    const rate = parseFloat(cblRateInput);
+    if (!Number.isFinite(usd) || usd < 0 || usd > 10) {
+      ghToast({
+        title: "Invalid insert price",
+        description: "USD insert price: 0–10 (0 pauses paid inserts).",
+        type: "error",
+      });
+      return;
+    }
+    if (!Number.isFinite(rate) || rate < 0 || rate > 1000) {
+      ghToast({
+        title: "Invalid ICP rate",
+        description: "ICP/USD rate: 0–1000 USD per ICP (0 pauses inserts).",
+        type: "error",
+      });
+      return;
+    }
+    const usdMicros = Math.round(usd * 1e6);
+    const rateMicros = Math.round(rate * 1e6);
+    const feeE8s = rateMicros > 0 ? Math.ceil((usdMicros * 1e8) / rateMicros) : 0;
+    void runProcess({
+      title: "Updating CBL paid insert",
+      description:
+        "USD price + ICP/USD rate · the canister derives the ICP debit, so clients cannot choose it.",
+      contextLine: `$${usd.toFixed(2)} ≈ ${formatIcpShort(feeE8s / 1e8)} ICP`,
+      tone: "prize",
+      steps: [
+        { key: "usd", label: "setArcadeInsertUsdMicros", detail: "Admin only" },
+        { key: "rate", label: "setArcadeIcpUsdMicros", detail: "Admin only" },
+        { key: "reload", label: "Refresh fees", detail: "getFeePolicy" },
+      ],
+      successTitle: "CBL insert updated",
+      successDetail:
+        feeE8s > 0
+          ? `$${usd.toFixed(2)} ≈ ${formatIcpShort(feeE8s / 1e8)} ICP per run`
+          : "Paid inserts paused",
+      action: async (setStep) => {
+        setStep(0);
+        const usdOk = await setArcadeInsertUsdMicros(caller, usdMicros, identity);
+        if (!usdOk) throw new Error("setArcadeInsertUsdMicros failed — admin flag?");
+        setStep(1);
+        const rateOk = await setArcadeIcpUsdMicros(caller, rateMicros, identity);
+        if (!rateOk) throw new Error("setArcadeIcpUsdMicros failed — range 0 or $0.001–$1,000");
+        setStep(2);
+        onSaved();
+      },
+    });
+  };
+
+  const saveCblLabel = () => {
+    if (!requireAdmin()) return;
+    const label = cblLabelInput.trim();
+    if (label.length > 64) {
+      ghToast({
+        title: "Label too long",
+        description: "Use a Dexsta Lead Label name or numeric id (64 chars max).",
+        type: "error",
+      });
+      return;
+    }
+    void runProcess({
+      title: "Updating CBL collection",
+      description:
+        "Players are XFTs from this Dexsta label. Empty switches the cabinet to demo mode (CPU only).",
+      contextLine: label || "demo mode",
+      tone: "prize",
+      steps: [
+        { key: "set", label: "setCblPlayerLabel", detail: "Admin only" },
+        { key: "reload", label: "Refresh fees", detail: "getFeePolicy" },
+      ],
+      successTitle: label ? "CBL collection set" : "CBL demo mode",
+      successDetail: label
+        ? `Players load from “${label}”`
+        : "No collection — demo players vs CPU",
+      action: async (setStep) => {
+        setStep(0);
+        const ok = await setCblPlayerLabel(caller, label, identity);
+        if (!ok) throw new Error("setCblPlayerLabel failed — admin flag?");
         setStep(1);
         onSaved();
       },
@@ -2420,6 +2559,80 @@ function FeesPanel({
             ) : null}
           </Box>
         </Grid>
+
+        <GhField
+          label="CBL collection label (Dexsta Lead Label)"
+          helperText="Name or numeric id · empty = demo mode (CPU only, demo players)"
+        >
+          <GhInput
+            value={cblLabelInput}
+            onChange={(e) => setCblLabelInput(e.target.value)}
+            disabled={!isAdmin}
+            tone="prize"
+            placeholder="e.g. Crypto Ballers"
+          />
+        </GhField>
+        <HStack mt="phi2" mb="phi3" gap="2" flexWrap="wrap" align="center">
+          {isAdmin ? (
+            <GhButton size="sm" variant="prize" onClick={saveCblLabel}>
+              Save collection
+            </GhButton>
+          ) : null}
+          <Text fontSize="2xs" color="fg.subtle">
+            Stored: {cblLabelInput.trim() || "demo mode"}
+          </Text>
+        </HStack>
+
+        <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap="phi3" mb="phi3">
+          <Box>
+            <GhField
+              label="CBL insert price (USD)"
+              helperText="$0.25 default · 0 pauses paid inserts · max 10"
+            >
+              <GhInput
+                type="number"
+                min="0"
+                max="10"
+                step="0.01"
+                value={cblUsdInput}
+                onChange={(e) => setCblUsdInput(e.target.value)}
+                disabled={!isAdmin}
+                tone="prize"
+              />
+            </GhField>
+            <Text fontSize="2xs" color="fg.subtle" mt="1">
+              Stored: $
+              {policy.cblInsertUsd.toFixed(2)} ≈{" "}
+              {formatIcpShort(policy.cblInsertFeeIcp)} ICP
+            </Text>
+          </Box>
+          <Box>
+            <GhField
+              label="ICP/USD rate"
+              helperText="USD per 1 ICP · refresh before promo windows · 0 pauses"
+            >
+              <GhInput
+                type="number"
+                min="0"
+                max="1000"
+                step="0.01"
+                value={cblRateInput}
+                onChange={(e) => setCblRateInput(e.target.value)}
+                disabled={!isAdmin}
+                tone="prize"
+              />
+            </GhField>
+            <Text fontSize="2xs" color="fg.subtle" mt="1">
+              Stored: ${policy.cblIcpUsdRate.toFixed(2)}/ICP · rate is admin-set,
+              not an oracle yet
+            </Text>
+          </Box>
+        </Grid>
+        {isAdmin ? (
+          <GhButton size="sm" variant="prize" onClick={saveCblInsert} mb="phi3">
+            Save CBL insert
+          </GhButton>
+        ) : null}
 
         <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap="phi3">
           <Box>

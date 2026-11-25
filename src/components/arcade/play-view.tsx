@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Flex,
@@ -1695,21 +1696,15 @@ export function ArcadePlayView({ gameId }: Props) {
                 h={{ base: "9rem", md: "11rem" }}
                 overflow="hidden"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <GameCover
                   src={resolveArcadeCoverUrl(game.imageUrl)}
                   alt={game.title}
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                    filter: "brightness(0.45) saturate(1.15)",
-                  }}
+                  style={{ filter: "brightness(0.45) saturate(1.15)" }}
                 />
                 <Box
                   position="absolute"
                   inset="0"
-                  bg="linear-gradient(180deg, rgba(7,6,18,0.15) 0%, rgba(7,6,18,0.92) 100%)"
+                  bg="linear-gradient(180deg, transparent 0%, rgba(7,6,18,0.1) 46%, rgba(7,6,18,0.92) 100%)"
                 />
                 <Box
                   position="absolute"

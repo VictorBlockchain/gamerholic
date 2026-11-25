@@ -48,6 +48,20 @@ persistent actor Gamerholic {
     coverUrl : Text;
   };
 
+  /// One CBL tournament fixture as the platform renders it. The fixture id is
+  /// its heads-up challenge id, so a result is always traceable to a challenge.
+  type CblFixtureView = {
+    challengeId : ChallengeId;
+    player1 : Address;
+    player2 : Address;
+    winner : ?Address;
+    status : Text;
+  };
+  type CblBracketView = {
+    rounds : [[CblFixtureView]];
+    champion : ?Address;
+  };
+
   // Team functionality types
   type TeamId = Text;
   
@@ -1239,6 +1253,16 @@ persistent actor Gamerholic {
   var arcadePlatformFeeBps : Nat = 150;
   /// Flat ICP fee (e8s) to submit a cabinet for community testing. Admin-set. Default 0.01 ICP.
   var arcadeSubmitFeeE8s : Nat = 1_000_000;
+  /// Paid arcade insert price in USD micros (1_000_000 = $1.00). Default 250_000 = $0.25.
+  /// The ICP amount is derived from this and `arcadeIcpUsdMicros` so the insert stays a
+  /// quarter of a dollar while ICP moves; the client never supplies the amount.
+  var arcadeInsertUsdMicros : Nat = 250_000;
+  /// ICP/USD reference rate in micros (USD per 1 ICP). Default 5_000_000 = $5.00/ICP.
+  /// Admin-set (refreshed from a price source). 0 pauses paid inserts.
+  var arcadeIcpUsdMicros : Nat = 5_000_000;
+  /// CBL player collection: Dexsta Lead Label name (or numeric id as text) whose
+  /// XFTs are the playable ballers. Empty = demo mode (CPU-only, demo players).
+  var cblPlayerLabel : Text = "";
   /// Dexsta XFT id whose bag receives 50% of platform fees when > 0. Admin-only. 0 = all to platform wallet.
   var platformXftId : Nat = 0;
   /// Cached bag principal for platformXftId (resolved via Dexsta bag_factory). null when xft id is 0 or unresolved.
@@ -1249,6 +1273,10 @@ persistent actor Gamerholic {
   var feeRecipient : Address = "";
 
   var settlementIdCounter : Nat = 0;
+  /// Monotonic suffix for challenge ids. `Time.now()` is constant inside one
+  /// message, so creating several fixtures in a round (tournament pairings)
+  /// otherwise produced the same id and silently overwrote earlier challenges.
+  var challengeIdCounter : Nat = 0;
 
   // Admin flags as stable array (survives upgrades). HashMap is non-stable.
   var adminPrincipals : [Address] = [];
@@ -3167,12 +3195,46 @@ persistent actor Gamerholic {
     gameId : Text,
     amount : Nat,
   ) : async { ok : Bool; err : Text } {
+    await arcadeDebitToEscrow(caller, gameId, amount)
+  };
+
+  /// Paid insert for the CBL cabinet: same escrow split as a play fee, but the ICP
+  /// amount is derived on-chain from the USD insert price and the ICP/USD rate.
+  /// A client can overpay a client-supplied fee; it cannot choose this amount.
+  public shared({ caller }) func debitCblInsertNativeICP(
+    gameId : Text,
+  ) : async { ok : Bool; err : Text; amount : Nat } {
+    let amount = cblInsertFeeE8s();
+    if (amount == 0) {
+      return { ok = false; err = "Paid inserts are paused (ICP/USD rate unset)"; amount = 0 };
+    };
+    let r = await arcadeDebitToEscrow(caller, gameId, amount);
+    { ok = r.ok; err = r.err; amount };
+  };
+
+  /// USD insert price converted to ICP e8s with integer math.
+  /// fee_e8s = usd_micros * 1e8 / (icp_usd_micros), rounded up by one e8s when
+  /// the division truncates, so escrow never under-funds the advertised prize.
+  func cblInsertFeeE8s() : Nat {
+    if (arcadeInsertUsdMicros == 0 or arcadeIcpUsdMicros == 0) { return 0 };
+    let raw = (arcadeInsertUsdMicros * 100_000_000) / arcadeIcpUsdMicros;
+    let exact = (raw * arcadeIcpUsdMicros) == (arcadeInsertUsdMicros * 100_000_000);
+    if (exact) { raw } else { raw + 1 };
+  };
+
+  /// Shared arcade debit: allow client-chosen amount (legacy cabinets) or a
+  /// policy amount (CBL inserts).
+  func arcadeDebitToEscrow(
+    payer : Principal,
+    gameId : Text,
+    amount : Nat,
+  ) : async { ok : Bool; err : Text } {
     if (amount == 0) { return { ok = true; err = "" } };
     if (Text.size(gameId) == 0) {
       return { ok = false; err = "Missing game id" };
     };
     let ledger = icrc1LedgerActor();
-    let userSub = subaccountForPrincipal(caller);
+    let userSub = subaccountForPrincipal(payer);
     let arcadeSub = subaccountForChallenge("arcade:" # gameId);
     let xferFee : Nat = 10_000;
     let balance = await ledger.icrc1_balance_of({
@@ -3207,7 +3269,7 @@ persistent actor Gamerholic {
         #PlatformFee,
         "ICP",
         platformCut,
-        ?Principal.toText(caller),
+        ?Principal.toText(payer),
         ?"platform",
         null,
         null,
@@ -3231,7 +3293,7 @@ persistent actor Gamerholic {
           #Deposit,
           "ICP",
           toEscrow,
-          ?Principal.toText(caller),
+          ?Principal.toText(payer),
           ?"arcade_escrow",
           null,
           null,
@@ -3699,6 +3761,22 @@ persistent actor Gamerholic {
   public query func feeRecipient_() : async Address { feeRecipient };
   public query func getArcadePlatformFeeBps() : async Nat { arcadePlatformFeeBps };
   public query func getArcadeSubmitFeeE8s() : async Nat { arcadeSubmitFeeE8s };
+  /// CBL player collection label (Dexsta Lead Label name or numeric id). "" = demo mode.
+  public query func getCblPlayerLabel() : async Text { cblPlayerLabel };
+  /// Paid-insert policy for the CBL cabinet: USD price, ICP/USD rate, derived ICP e8s.
+  public query func getCblInsertPolicy() : async {
+    usdMicros : Nat;
+    icpUsdMicros : Nat;
+    feeE8s : Nat;
+    paused : Bool;
+  } {
+    {
+      usdMicros = arcadeInsertUsdMicros;
+      icpUsdMicros = arcadeIcpUsdMicros;
+      feeE8s = cblInsertFeeE8s();
+      paused = (arcadeInsertUsdMicros == 0 or arcadeIcpUsdMicros == 0);
+    }
+  };
   public query func getHeadsUpPlatformFeeBps() : async Nat { headsUpPlatformFeeBps };
   public query func getTournamentPlatformFeeBps() : async Nat { tournamentPlatformFeeBps };
   public query func getPlatformXftId() : async Nat { platformXftId };
@@ -3758,6 +3836,40 @@ persistent actor Gamerholic {
     if (hasAdminFlag(caller)) {
         if (e8s > 1_000_000_000) { return false };
         arcadeSubmitFeeE8s := e8s;
+        true
+    } else { false }
+  };
+
+  /// Admin sets the paid-insert price in USD micros (1_000_000 = $1.00).
+  /// Cap $10. 0 pauses paid inserts without clearing the ICP/USD rate.
+  public func setArcadeInsertUsdMicros(caller : Address, usdMicros : Nat) : async Bool {
+    if (hasAdminFlag(caller)) {
+        if (usdMicros > 10_000_000) { return false };
+        arcadeInsertUsdMicros := usdMicros;
+        true
+    } else { false }
+  };
+
+  /// Admin sets the CBL player collection: a Dexsta Lead Label name (or its
+  /// numeric id as text). Empty switches the cabinet to demo mode.
+  public func setCblPlayerLabel(caller : Address, name : Text) : async Bool {
+    if (hasAdminFlag(caller)) {
+        if (Text.size(name) > 64) { return false };
+        cblPlayerLabel := name;
+        true
+    } else { false }
+  };
+
+  /// Admin sets the ICP/USD reference rate in micros (USD per 1 ICP).
+  /// Bounds $0.001–$1,000 so a fat-fingered rate cannot mint a 0-fee or 1,000-ICP insert.
+  /// 0 pauses paid inserts.
+  public func setArcadeIcpUsdMicros(caller : Address, icpUsdMicros : Nat) : async Bool {
+    if (hasAdminFlag(caller)) {
+        if (icpUsdMicros != 0
+            and (icpUsdMicros < 1_000 or icpUsdMicros > 1_000_000_000)) {
+          return false
+        };
+        arcadeIcpUsdMicros := icpUsdMicros;
         true
     } else { false }
   };
@@ -4746,6 +4858,14 @@ persistent actor Gamerholic {
   };
 
   public query func getTournamentInfo(id : TournamentId) : async ?TournamentInfo { tournaments.get(id) };
+
+  /// Roster in join order (CBL bracket seeding).
+  public query func getTournamentParticipants(id : TournamentId) : async [Address] {
+    switch (tournamentParticipants.get(id)) {
+      case (?xs) xs;
+      case null [];
+    }
+  };
   public query func getParticipants(id : TournamentId) : async [Address] { switch (tournamentParticipants.get(id)) { case (?xs) xs; case null [] } };
   public query func getActiveParticipants(id : TournamentId) : async [Address] { switch (tournamentActives.get(id)) { case (?xs) xs; case null [] } };
   public query func getHost(id : TournamentId) : async ?Address { tournamentHosts.get(id) };
@@ -4923,7 +5043,8 @@ persistent actor Gamerholic {
     creatorStream : Text,
     _reserved : Text,
   ) : async ChallengeId {
-    let id : ChallengeId = "chal-" # Nat.toText(Int.abs(Time.now()));
+    challengeIdCounter += 1;
+    let id : ChallengeId = "chal-" # Nat.toText(Int.abs(Time.now())) # "-" # Nat.toText(challengeIdCounter);
     let now = Nat64.fromNat(Int.abs(Time.now()));
     // Betable requires schedule ≥ 1 hour (ns)
     let betableOk = if (betable) {
@@ -6287,6 +6408,16 @@ persistent actor Gamerholic {
   transient var settlementsCh = HashMap.HashMap<ChallengeId, Settlement>(256, Text.equal, Text.hash);
   transient var hostEarnings = HashMap.HashMap<Address, Nat>(256, Text.equal, Text.hash);
   transient var tournamentRounds = HashMap.HashMap<TournamentId, [[ChallengeId]]>(64, Text.equal, Text.hash);
+  /// CBL Tournys: rounds → matches, each match is a fixture challenge id.
+  /// Kept separate from `tournamentRounds` because the legacy structure cannot
+  /// represent a round (it mixes rounds and matches).
+  transient var cblBracketRounds = HashMap.HashMap<TournamentId, [[ChallengeId]]>(32, Text.equal, Text.hash);
+  /// "tid#round#position" → recorded winner (one write per fixture).
+  transient var cblFixtureWinners = HashMap.HashMap<Text, Address>(256, Text.equal, Text.hash);
+  /// "tid#round#position" → court match id the fixture was reported from.
+  transient var cblFixtureReceipts = HashMap.HashMap<Text, Text>(256, Text.equal, Text.hash);
+  /// "tid#round" → next round is being created (guards the awaits below).
+  transient var cblRoundLocks = HashMap.HashMap<Text, Bool>(64, Text.equal, Text.hash);
   transient var tournamentSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(64, Text.equal, Text.hash);
   transient var tournamentBracketPositions = HashMap.HashMap<TournamentId, [(Address, ?ChallengeId, ?Address)]>(64, Text.equal, Text.hash);
   transient var tournamentBracketSeeds = HashMap.HashMap<TournamentId, [(Address, Nat)]>(64, Text.equal, Text.hash);
@@ -7127,6 +7258,184 @@ persistent actor Gamerholic {
       tournamentBracketPositions.put(id, finalBracketPositions);
       true
     }
+  };
+
+  // ============================================
+  // CBL TOURNYS (platform tournament ↔ CBL fixtures)
+  // ============================================
+
+  /// Fixture key: tournament # round # position.
+  func cblFixtureKey(id : TournamentId, round : Nat, position : Nat) : Text {
+    id # "#" # Nat.toText(round) # "#" # Nat.toText(position)
+  };
+
+  func challengeStatusText(status : Nat) : Text {
+    if (status == 1) { "open" }
+    else if (status == 2) { "live" }
+    else if (status == 3) { "scored" }
+    else if (status == 4) { "settled" }
+    else if (status == 5) { "disputed" }
+    else if (status == 6) { "cancelled" }
+    else { "closed" }
+  };
+
+  /// Start a CBL bracket for an open tournament (4 or 8 players, join order).
+  /// The host or an admin starts it. This replaces the legacy startTournament
+  /// path for CBL Tournys: the legacy round structure cannot represent a round.
+  public shared({ caller }) func openCblBracket(id : TournamentId) : async Bool {
+    let isHost = switch (tourCreatorGet(id)) {
+      case (?h) { Principal.equal(h, caller) };
+      case null { false };
+    };
+    if (not isHost and not isAdminCaller(caller)) { return false };
+    let t = switch (tournaments.get(id)) {
+      case (?t) t;
+      case null { return false };
+    };
+    if (t.status != 1) { return false };
+    switch (cblBracketRounds.get(id)) {
+      case (?_) { return false };
+      case null {};
+    };
+    let parts = switch (tournamentParticipants.get(id)) {
+      case (?xs) xs;
+      case null { [] };
+    };
+    if (parts.size() != 4 and parts.size() != 8) { return false };
+    let openKey = id # "#open";
+    switch (cblRoundLocks.get(openKey)) {
+      case (?_) { return false };
+      case null {};
+    };
+    cblRoundLocks.put(openKey, true);
+    var round0 : [ChallengeId] = [];
+    var i = 0;
+    while (i < parts.size()) {
+      let cid = await createHeadsUpChallenge(parts[i], 1, parts[i + 1], "tournament", id, "ICP", "Tournament match");
+      round0 := Array.append(round0, [cid]);
+      i := i + 2;
+    };
+    cblBracketRounds.put(id, [round0]);
+    tournaments.put(id, { t with status = 2 });
+    cblRoundLocks.delete(openKey);
+    true
+  };
+
+  /// Record one CBL fixture's outcome and advance when its whole round is done.
+  /// The winner is derived from the fixture's settled challenge — never from the
+  /// caller — so any account may trigger it once the challenge has settled.
+  public shared func reportCblFixture(
+    id : TournamentId,
+    round : Nat,
+    position : Nat,
+    matchId : Text,
+  ) : async Bool {
+    let rounds = switch (cblBracketRounds.get(id)) {
+      case (?r) r;
+      case null { return false };
+    };
+    if (round >= rounds.size()) { return false };
+    let fixtures = rounds[round];
+    if (position >= fixtures.size()) { return false };
+    let cid = fixtures[position];
+    let c = switch (challenges.get(cid)) {
+      case (?c) c;
+      case null { return false };
+    };
+    if (c.status != 4) { return false };
+    let winner = scoreWinnerAddress(c);
+    if (winner == "") { return false };
+    let key = cblFixtureKey(id, round, position);
+    switch (cblFixtureWinners.get(key)) {
+      case (?w) { return w == winner };
+      case null {};
+    };
+    cblFixtureWinners.put(key, winner);
+    if (matchId != "") { cblFixtureReceipts.put(key, matchId) };
+
+    var complete = true;
+    for (pi in Iter.range(0, fixtures.size() - 1)) {
+      if (cblFixtureWinners.get(cblFixtureKey(id, round, pi)) == null) {
+        complete := false;
+      };
+    };
+    if (not complete) { return true };
+
+    if (fixtures.size() == 1) {
+      switch (tournaments.get(id)) {
+        case (?t) { tournaments.put(id, { t with status = 3 }) };
+        case null {};
+      };
+      return true;
+    };
+
+    let lockKey = id # "#" # Nat.toText(round);
+    switch (cblRoundLocks.get(lockKey)) {
+      case (?_) { return false };
+      case null {};
+    };
+    cblRoundLocks.put(lockKey, true);
+    var next : [ChallengeId] = [];
+    var i = 0;
+    while (i < fixtures.size()) {
+      let w1 = switch (cblFixtureWinners.get(cblFixtureKey(id, round, i))) {
+        case (?w) w;
+        case null { cblRoundLocks.delete(lockKey); return false };
+      };
+      let w2 = switch (cblFixtureWinners.get(cblFixtureKey(id, round, i + 1))) {
+        case (?w) w;
+        case null { cblRoundLocks.delete(lockKey); return false };
+      };
+      let nextId = await createHeadsUpChallenge(w1, 1, w2, "tournament", id, "ICP", "Tournament match");
+      next := Array.append(next, [nextId]);
+      i := i + 2;
+    };
+    // Another message may have advanced this round while we awaited.
+    let current = switch (cblBracketRounds.get(id)) {
+      case (?r) r;
+      case null { [] };
+    };
+    if (current.size() == rounds.size()) {
+      cblBracketRounds.put(id, Array.append(current, [next]));
+    };
+    cblRoundLocks.delete(lockKey);
+    true
+  };
+
+  /// Bracket view for both surfaces: rounds of fixture challenges.
+  public query func getCblBracket(id : TournamentId) : async CblBracketView {
+    let rounds = switch (cblBracketRounds.get(id)) {
+      case (?r) r;
+      case null { [] };
+    };
+    var out : [[CblFixtureView]] = [];
+    var champion : ?Address = null;
+    if (rounds.size() > 0) {
+      for (ri in Iter.range(0, rounds.size() - 1)) {
+        let round = rounds[ri];
+        var fixtures : [CblFixtureView] = [];
+        for (pi in Iter.range(0, round.size() - 1)) {
+          let cid = round[pi];
+          let (p1, p2, st) = switch (challenges.get(cid)) {
+            case (?c) { (c.creator, c.opponent, challengeStatusText(c.status)) };
+            case null { ("", "", "missing") };
+          };
+          fixtures := Array.append<CblFixtureView>(fixtures, [{
+            challengeId = cid;
+            player1 = p1;
+            player2 = p2;
+            winner = cblFixtureWinners.get(cblFixtureKey(id, ri, pi));
+            status = st;
+          }]);
+        };
+        out := Array.append<[CblFixtureView]>(out, [fixtures]);
+      };
+      let lastRound = rounds[rounds.size() - 1];
+      if (lastRound.size() == 1) {
+        champion := cblFixtureWinners.get(cblFixtureKey(id, rounds.size() - 1, 0));
+      };
+    };
+    { rounds = out; champion = champion }
   };
 
   // ============================================
@@ -10431,6 +10740,9 @@ persistent actor Gamerholic {
   var st_tournamentBracketPositions : [(TournamentId, [(Address, ?ChallengeId, ?Address)])] = [];
   var st_tournamentBracketSeeds : [(TournamentId, [(Address, Nat)])] = [];
   var st_tournamentBracketProgression : [(TournamentId, [(Nat, Nat, Nat)])] = [];
+  var st_cblBracketRounds : [(TournamentId, [[ChallengeId]])] = [];
+  var st_cblFixtureWinners : [(Text, Address)] = [];
+  var st_cblFixtureReceipts : [(Text, Text)] = [];
   var st_treasuryTransactionList : [TreasuryTransaction] = [];
 
   system func preupgrade() {
@@ -10484,6 +10796,9 @@ persistent actor Gamerholic {
     st_tournamentBracketPositions := Iter.toArray(tournamentBracketPositions.entries());
     st_tournamentBracketSeeds := Iter.toArray(tournamentBracketSeeds.entries());
     st_tournamentBracketProgression := Iter.toArray(tournamentBracketProgression.entries());
+    st_cblBracketRounds := Iter.toArray(cblBracketRounds.entries());
+    st_cblFixtureWinners := Iter.toArray(cblFixtureWinners.entries());
+    st_cblFixtureReceipts := Iter.toArray(cblFixtureReceipts.entries());
     st_treasuryTransactionList := Buffer.toArray<TreasuryTransaction>(treasuryTransactionList);
   };
 
@@ -10638,6 +10953,15 @@ persistent actor Gamerholic {
     let fr_tournamentBracketProgression = HashMap.HashMap<TournamentId, [(Nat, Nat, Nat)]>(st_tournamentBracketProgression.size(), Text.equal, Text.hash);
     for ((k, v) in st_tournamentBracketProgression.vals()) { fr_tournamentBracketProgression.put(k, v) };
     tournamentBracketProgression := fr_tournamentBracketProgression;
+    let fr_cblBracketRounds = HashMap.HashMap<TournamentId, [[ChallengeId]]>(st_cblBracketRounds.size(), Text.equal, Text.hash);
+    for ((k, v) in st_cblBracketRounds.vals()) { fr_cblBracketRounds.put(k, v) };
+    cblBracketRounds := fr_cblBracketRounds;
+    let fr_cblFixtureWinners = HashMap.HashMap<Text, Address>(st_cblFixtureWinners.size(), Text.equal, Text.hash);
+    for ((k, v) in st_cblFixtureWinners.vals()) { fr_cblFixtureWinners.put(k, v) };
+    cblFixtureWinners := fr_cblFixtureWinners;
+    let fr_cblFixtureReceipts = HashMap.HashMap<Text, Text>(st_cblFixtureReceipts.size(), Text.equal, Text.hash);
+    for ((k, v) in st_cblFixtureReceipts.vals()) { fr_cblFixtureReceipts.put(k, v) };
+    cblFixtureReceipts := fr_cblFixtureReceipts;
     treasuryTransactionList := Buffer.fromArray<TreasuryTransaction>(st_treasuryTransactionList);
   };
 }

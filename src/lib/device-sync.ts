@@ -1,6 +1,7 @@
 /**
- * Gamerholic device sync (multi-II) — mirrors Betable/Afta pairing.
- * Canonical primary is used for Connect Betable/Afta storage and Esports link-back.
+ * Leftover two-II pair maps (unsync only). Product path is the same Internet
+ * Identity on every device (id.ai). Wallet / play balance is the connected
+ * session principal — do not union other IIs for display.
  */
 
 import type { Identity } from "@dfinity/agent";

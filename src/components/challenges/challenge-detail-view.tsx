@@ -12,6 +12,7 @@ import {
   VStack,
 } from "@chakra-ui/react";
 import { QRCodeSVG } from "qrcode.react";
+import { GameCover } from "@/components/home/game-art";
 import {
   ArrowLeft,
   ChartCandlestick,
@@ -1048,21 +1049,14 @@ export function ChallengeDetailView({ challengeId }: { challengeId: string }) {
         boxShadow="glow"
       >
         <Box position="relative" h={{ base: "9rem", md: "12rem" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <GameCover
             src={c.coverUrl}
-            alt=""
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              filter: "brightness(0.48) saturate(1.1)",
-            }}
+            style={{ filter: "brightness(0.48) saturate(1.1)" }}
           />
           <Box
             position="absolute"
             inset="0"
-            bg="linear-gradient(180deg, rgba(7,6,18,0.15) 0%, rgba(7,6,18,0.95) 100%)"
+            bg="linear-gradient(180deg, transparent 0%, rgba(7,6,18,0.12) 46%, rgba(7,6,18,0.94) 100%)"
           />
           <HStack
             position="absolute"
@@ -1319,6 +1313,46 @@ export function ChallengeDetailView({ challengeId }: { challengeId: string }) {
                     ? "As tournament host you can report scores — settles immediately."
                     : "Sign in as a player, monitor, or tournament host to control this match."}
         </Text>
+
+        {/* CBL Heads Up: both seats filled → play the match on the court */}
+        {iAmPlayer &&
+        c.opponent &&
+        !c.scoreIsFinal &&
+        c.status !== "settled" &&
+        c.status !== "disputed" &&
+        c.status !== "cancelled" ? (
+          <Box
+            mb="phi3"
+            p="phi3"
+            borderRadius="2xl"
+            borderWidth="1px"
+            borderColor="attr.solid"
+            bg="bg.glass"
+          >
+            <HStack justify="space-between" gap="phi2" flexWrap="wrap">
+              <Box minW="0">
+                <Text fontWeight="bold" fontSize="sm">
+                  Play this match in Crypto Ballers League
+                </Text>
+                <Text fontSize="xs" color="fg.muted" lineHeight="1.5">
+                  Heads Up on the CBL court: five live minutes, both players ready up.
+                  The court returns the final score and you report it here to settle.
+                </Text>
+              </Box>
+              <GhButton
+                size="sm"
+                variant="attr"
+                onClick={() => {
+                  window.location.assign(
+                    `/arcade/cbl/?challenge=${encodeURIComponent(c.id)}`,
+                  );
+                }}
+              >
+                Play in CBL
+              </GhButton>
+            </HStack>
+          </Box>
+        ) : null}
 
         {/* Creator: cancel open seat */}
         {canCancelOpen ? (
@@ -1937,21 +1971,14 @@ function TournamentContextSection({
         />
         <Box position="relative">
           <Box position="relative" h={{ base: "6.5rem", md: "8.5rem" }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
+            <GameCover
               src={t.coverUrl || "/art/chibi-team-win.jpg"}
-              alt=""
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                filter: "brightness(0.4) saturate(1.15)",
-              }}
+              style={{ filter: "brightness(0.4) saturate(1.15)" }}
             />
             <Box
               position="absolute"
               inset="0"
-              bg="linear-gradient(180deg, transparent 0%, rgba(7,6,18,0.94) 100%)"
+              bg="linear-gradient(180deg, transparent 0%, transparent 40%, rgba(7,6,18,0.94) 100%)"
             />
             <Box
               position="absolute"

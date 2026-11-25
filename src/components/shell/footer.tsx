@@ -249,18 +249,19 @@ export function Footer() {
             flexWrap="wrap"
             justify={{ base: "flex-start", sm: "center" }}
           >
-            <Text
-              as="span"
-              fontFamily="heading"
-              fontSize={{ base: "md", sm: "lg" }}
-              fontWeight="extrabold"
-              letterSpacing="0.04em"
-              color="fg.muted"
-              cursor="default"
-              _hover={{ color: "brand.fg" }}
-            >
-              Privacy
-            </Text>
+            <Link href="/privacy" style={{ textDecoration: "none" }}>
+              <Text
+                as="span"
+                fontFamily="heading"
+                fontSize={{ base: "md", sm: "lg" }}
+                fontWeight="extrabold"
+                letterSpacing="0.04em"
+                color="fg.muted"
+                _hover={{ color: "brand.fg" }}
+              >
+                Privacy
+              </Text>
+            </Link>
             <Text
               as="span"
               fontSize="md"
@@ -270,18 +271,19 @@ export function Footer() {
             >
               ·
             </Text>
-            <Text
-              as="span"
-              fontFamily="heading"
-              fontSize={{ base: "md", sm: "lg" }}
-              fontWeight="extrabold"
-              letterSpacing="0.04em"
-              color="fg.muted"
-              cursor="default"
-              _hover={{ color: "brand.fg" }}
-            >
-              User agreement
-            </Text>
+            <Link href="/terms" style={{ textDecoration: "none" }}>
+              <Text
+                as="span"
+                fontFamily="heading"
+                fontSize={{ base: "md", sm: "lg" }}
+                fontWeight="extrabold"
+                letterSpacing="0.04em"
+                color="fg.muted"
+                _hover={{ color: "brand.fg" }}
+              >
+                User agreement
+              </Text>
+            </Link>
           </HStack>
         </VStack>
       </Box>

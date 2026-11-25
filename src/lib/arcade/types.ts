@@ -58,6 +58,11 @@ export type ArcadeGame = {
    * 1–10 (default 3).
    */
   payoutTopN: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  /**
+   * Count a player you merely tied as a defender (`score >= run`) instead of
+   * requiring a strictly better score. Default false. CBL uses true.
+   */
+  payoutIncludeTies?: boolean;
   /** Session length in seconds */
   playTimeSec: number;
   /** Creator username / principal */

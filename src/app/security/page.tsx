@@ -251,13 +251,9 @@ export default function SecurityTipsPage() {
             <BulletList
               items={[
                 <>
-                  Prefer signing in from devices you control. Log out of shared
-                  computers when you&apos;re done.
-                </>,
-                <>
-                  If a phone or laptop is lost, remove that passkey from{" "}
+                  Add this computer to the same Internet Identity on{" "}
                   <a
-                    href="https://identity.ic0.app/"
+                    href="https://id.ai/"
                     target="_blank"
                     rel="noopener noreferrer"
                     style={{
@@ -266,13 +262,30 @@ export default function SecurityTipsPage() {
                       textDecoration: "underline",
                     }}
                   >
-                    identity.ic0.app
+                    id.ai
+                  </a>{" "}
+                  (or iCloud Keychain). Do not create a second II. Wallet shows
+                  only the connected session.
+                </>,
+                <>
+                  If a phone or laptop is lost, remove that passkey from{" "}
+                  <a
+                    href="https://id.ai/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      color: "var(--gh-colors-brand-fg)",
+                      fontWeight: 600,
+                      textDecoration: "underline",
+                    }}
+                  >
+                    id.ai
                   </a>{" "}
                   using a device you still have.
                 </>,
                 <>
                   Don&apos;t share recovery material between people. Your
-                  principal owns your wallet balance and wins.
+                  connected principal owns your wallet balance and wins.
                 </>,
               ]}
             />

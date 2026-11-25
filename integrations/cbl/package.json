@@ -1,0 +1,16 @@
+{
+  "name": "crypto-ballers-league",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server/service.cjs",
+    "test": "node --test server/*.test.cjs",
+    "build": "node --check ../../public/cbl/online.js && node --check server/service.cjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  }
+}

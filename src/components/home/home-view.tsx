@@ -28,6 +28,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { HeroSlider } from "@/components/home/hero-slider";
+import { CblShowcase } from "@/components/arcade/cbl-showcase";
 import { FeaturePanel } from "@/components/home/feature-panel";
 import { FreeTournamentVault } from "@/components/home/free-tournament-vault";
 import { BetableMarketsSection } from "@/components/home/betable-markets-section";
@@ -38,7 +39,7 @@ import { MatchCard } from "@/components/cards/match-card";
 import { CountUp } from "@/components/spectacle/count-up";
 import { useSession } from "@/components/providers/session-context";
 import { homeHref } from "@/lib/nav";
-import { ART } from "@/lib/art";
+import { GameScene, type GameSceneId } from "@/components/home/game-art";
 
 /** Dexsta-style value strip — get the product in 5 seconds */
 const VALUE_STRIP = [
@@ -81,7 +82,7 @@ const PRODUCT_PILLARS = [
     href: "/host",
     cta: "Host hub",
     tone: "prize" as const,
-    image: ART.teamWin,
+    scene: "tournament" as GameSceneId,
   },
   {
     id: "arcade",
@@ -93,7 +94,7 @@ const PRODUCT_PILLARS = [
     href: "/arcade",
     cta: "Arcade",
     tone: "attr" as const,
-    image: ART.arcadeFriends,
+    scene: "arcade" as GameSceneId,
   },
   {
     id: "battle",
@@ -105,7 +106,7 @@ const PRODUCT_PILLARS = [
     href: "/battle",
     cta: "Battle",
     tone: "brand" as const,
-    image: ART.battle,
+    scene: "battle" as GameSceneId,
   },
 ] as const;
 
@@ -421,16 +422,7 @@ export function HomeView() {
                 }}
               >
                 <Box position="relative" h="10rem" overflow="hidden">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={p.image}
-                    alt=""
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                    }}
-                  />
+                  <GameScene scene={p.scene} />
                   <Box
                     position="absolute"
                     inset="0"
@@ -578,10 +570,10 @@ export function HomeView() {
           gap="phi3"
         >
           {[
-            { src: ART.headsUp, cap: "Heads-up", href: "/challenges" },
-            { src: ART.teamHighfive, cap: "Teams", href: "/teams" },
-            { src: ART.arcadeFriends, cap: "Arcade", href: "/arcade" },
-            { src: ART.teamWin, cap: "Tournaments", href: "/tournaments" },
+            { scene: "headsUp" as const, cap: "Heads-up", href: "/challenges" },
+            { scene: "team" as const, cap: "Teams", href: "/teams" },
+            { scene: "arcade" as const, cap: "Arcade", href: "/arcade" },
+            { scene: "tournament" as const, cap: "Tournaments", href: "/tournaments" },
           ].map((c) => (
             <Link key={c.cap} href={c.href} style={{ textDecoration: "none" }}>
               <Box
@@ -590,20 +582,11 @@ export function HomeView() {
                 borderWidth="1px"
                 borderColor="border.default"
                 position="relative"
-                aspectRatio="4/5"
+                aspectRatio="1/1"
                 transition="transform 0.15s"
                 _hover={{ transform: "translateY(-3px)" }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={c.src}
-                  alt=""
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    objectFit: "cover",
-                  }}
-                />
+                <GameScene scene={c.scene} />
                 <Box
                   position="absolute"
                   inset="0"
@@ -627,6 +610,11 @@ export function HomeView() {
         </Grid>
       </Box>
 
+      {/* ── Crypto Ballers League spotlight ── */}
+      <Box className="gh-home-section">
+        <CblShowcase variant="home" />
+      </Box>
+
       <Box className="gh-home-section" py="phi2">
         <SectionDivider label="Deep dive" tone="prize" my="0" />
       </Box>
@@ -634,7 +622,7 @@ export function HomeView() {
       {/* ── Host deep ── */}
       <Box className="gh-home-section">
         <FeaturePanel
-          image={ART.teamWin}
+          scene="tournament"
           tone="prize"
           kicker="01 · Host-to-earn"
           title="Run the night. Take your cut."
@@ -654,7 +642,7 @@ export function HomeView() {
       {/* ── Multi Tournament Pass ── */}
       <Box className="gh-home-section">
         <FeaturePanel
-          image={ART.teamHighfive}
+          scene="pass"
           tone="attr"
           kicker="02 · Multi Tournament Pass"
           title="One NFT. Ten free brackets a month."
@@ -675,7 +663,7 @@ export function HomeView() {
       {/* ── Monitor / referee earn ── */}
       <Box className="gh-home-section">
         <FeaturePanel
-          image={ART.headsUp}
+          scene="monitor"
           tone="live"
           kicker="03 · Game Monitor"
           title="Watch the match. Cash the call."
@@ -695,7 +683,7 @@ export function HomeView() {
       {/* ── Monetize AI games via Arcade API ── */}
       <Box className="gh-home-section">
         <FeaturePanel
-          image={ART.arcadeFriends}
+          scene="arcade"
           tone="live"
           kicker="04 · High Score Arcade API"
           title="Monetize your AI-created games"
@@ -714,7 +702,7 @@ export function HomeView() {
 
       <Box className="gh-home-section">
         <FeaturePanel
-          image={ART.headsUp}
+          scene="headsUp"
           tone="brand"
           kicker="05 · Heads-up"
           title="Money matches. Tonight."
@@ -1073,18 +1061,12 @@ export function HomeView() {
         borderColor="prize.solid"
         minH="15rem"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={ART.teamHighfive}
-          alt=""
-          style={{
-            position: "absolute",
-            inset: 0,
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            filter: "brightness(0.28)",
-          }}
+        <GameScene scene="team" />
+        <Box
+          position="absolute"
+          inset="0"
+          bg="linear-gradient(90deg, rgba(11,8,20,0.88) 0%, rgba(11,8,20,0.55) 55%, rgba(11,8,20,0.25) 100%)"
+          pointerEvents="none"
         />
         <Flex
           position="relative"

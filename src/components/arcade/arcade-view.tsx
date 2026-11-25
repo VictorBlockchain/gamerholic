@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { GameCover } from "@/components/home/game-art";
 import {
   Box,
   Flex,
@@ -33,6 +34,7 @@ import {
   ghToast,
 } from "@/components/ui";
 import { useSession } from "@/components/providers/session-context";
+import { isCblGame } from "@/lib/arcade/cbl";
 import { resolveArcadeCoverUrl } from "@/lib/arcade/cover";
 import {
   ARCADE_LIVE_UPVOTE_THRESHOLD,
@@ -174,6 +176,19 @@ export function ArcadeView() {
         onSaved={onAdded}
       />
 
+      <GhSurface>
+        <Link href="/arcade/cbl/" style={{ display: "block", padding: "1.25rem" }}>
+          <HStack gap="2" mb="1" flexWrap="wrap">
+            <Heading size="lg">CBL · Crypto Ballers League</Heading>
+            <GhBadge tone="live">Paid cabinet</GhBadge>
+          </HStack>
+          <Text>
+            Arcade Run vs the CPU: insert $0.25 in ICP, post your points, and the
+            top ten players you fail to beat split the pot. Heads-up and Tournys
+            open from the challenge and tournament pages.
+          </Text>
+        </Link>
+      </GhSurface>
       {/* Approval value strip — same glass grid language as visitor home */}
       <Box>
         <Text
@@ -449,14 +464,17 @@ export function ArcadeView() {
 }
 
 function ArcadeGameCard({ game }: { game: ArcadeGame }) {
-  const fee = formatPlayFee(game.playFee, game.playFeeToken);
+  const cbl = isCblGame(game.id);
+  const fee = cbl
+    ? "$0.25 · top 10"
+    : formatPlayFee(game.playFee, game.playFeeToken);
   const mins = Math.max(1, Math.round(game.playTimeSec / 60));
   const testing = game.status === "testing";
   const votes = game.upvotes ?? 0;
 
   return (
     <Link
-      href={`/arcade/play/${encodeURIComponent(game.id)}/`}
+      href={cbl ? "/arcade/cbl/" : `/arcade/play/${encodeURIComponent(game.id)}/`}
       style={{ textDecoration: "none", color: "inherit", display: "block" }}
     >
       <Box
@@ -477,16 +495,10 @@ function ArcadeGameCard({ game }: { game: ArcadeGame }) {
         flexDirection="column"
       >
         <Box position="relative" aspectRatio="16/11" bg="blackAlpha.600">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <GameCover
             src={resolveArcadeCoverUrl(game.imageUrl)}
             alt={game.title}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              filter: "saturate(1.1) brightness(0.85)",
-            }}
+            style={{ filter: "saturate(1.1) brightness(0.85)" }}
           />
           <Box
             position="absolute"

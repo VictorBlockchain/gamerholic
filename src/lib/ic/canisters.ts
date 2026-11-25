@@ -319,6 +319,33 @@ export type GamerholicBackend = {
   getTournamentInfo: (
     id: string,
   ) => Promise<[] | [TournamentInfoCanister]>;
+  /** Tournament roster in join order (CBL bracket seeding). */
+  getTournamentParticipants: (id: string) => Promise<string[]>;
+  /** CBL Tourny bracket: rounds of heads-up fixture challenges. */
+  getCblBracket: (id: string) => Promise<{
+    rounds: Array<
+      Array<{
+        challengeId: string;
+        player1: string;
+        player2: string;
+        winner: [] | [string];
+        status: string;
+      }>
+    >;
+    champion: [] | [string];
+  }>;
+  /** Host/admin: create round-1 fixtures for a 4/8-player CBL bracket. */
+  openCblBracket: (id: string) => Promise<boolean>;
+  /** CBL player collection label ("" = demo mode). */
+  getCblPlayerLabel: () => Promise<string>;
+  setCblPlayerLabel: (caller: string, label: string) => Promise<boolean>;
+  /** Record a settled fixture; derives the winner on-chain and advances. */
+  reportCblFixture: (
+    id: string,
+    round: bigint,
+    position: bigint,
+    matchId: string,
+  ) => Promise<boolean>;
   listTournaments: () => Promise<[string, TournamentInfoCanister][]>;
   joinTournament: (id: string, player: string) => Promise<boolean>;
   setTournamentBetable: (
