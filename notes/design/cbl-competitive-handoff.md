@@ -73,6 +73,8 @@ Bracket state (`cblBracketRounds`, `cblFixtureWinners`, `cblFixtureReceipts`) is
 3. Run the court service with `CBL_ORIGINS=https://gamerholic.fun`, durable `CBL_DATA`, `CBL_LEDGER=off` (no CBL ledger in use) behind WSS; it must be reachable from the browser for `/result`.
 4. Smoke: one paid Arcade Run, one two-account Heads Up, one 4-player Tourny, and a demo-mode run with the label cleared.
 
+> **Deployed 2026-11-25** (`c116d44`): `gh_backend` upgraded to `0xdfe1f874…` and `gh_assets` re-uploaded with the showcase. The court service is **not hosted yet** and `NEXT_PUBLIC_CBL_SERVICE_URL` was not baked, so production currently only supports the cabinet's local CPU practice. Host the court service, rebuild assets with that env, then set the collection label and ICP rate. Details: [`HANDOFF-deploy-status.md` §0](./HANDOFF-deploy-status.md#0-cbl-competitive-integration--deployed-2026-11-25).
+
 ---
 
 ## 5. What remains

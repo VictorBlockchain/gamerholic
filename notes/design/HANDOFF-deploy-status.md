@@ -9,9 +9,24 @@ changed but **not yet deployed** (separate repo/ops). The CBL competitive integr
 
 ---
 
-## 0. Pending: CBL competitive integration (added 2026-11-25)
+## 0. CBL competitive integration — deployed 2026-11-25
 
-Code complete in the working tree, **not deployed**. See [`cbl-competitive-handoff.md`](./cbl-competitive-handoff.md) for the product handoff and [`cbl-arcade-integration.md`](./cbl-arcade-integration.md) for the design. Deploy order:
+**Deployed** (commit `c116d44`, "Ship CBL competitive integration with home + dashboard showcase"):
+
+| Canister | ID | Result |
+| --- | --- | --- |
+| `gh_backend` | `u2in7-tiaaa-aaaab-qc2jq-cai` | Upgraded `0xcbc950f2…` → `0xdfe1f874c61d96c02f3f335f572a1730df54714840729a7ecb1af3a1b2f141e2` |
+| `gh_assets` | `u5jll-6qaaa-aaaab-qc2ja-cai` | Asset contents re-uploaded (standard asset canister module unchanged, `0xf1036e85…`); home + dashboard showcase and `/arcade/cbl/` bundle verified live on the raw gateway |
+
+Post-deploy checks: `getCblPlayerLabel` → `""` (demo mode), `getCblInsertPolicy` → **$0.25 / $5.00-per-ICP / 0.05 ICP (5,000,000 e8s), not paused**, `getCblBracket("nope")` → empty bracket. The new home showcase copy and the cabinet's picker/demo bundle are present in the deployed chunks.
+
+**Still required before paid/Heads Up/Tourny play works in production:**
+
+1. **Court service is not hosted.** There is no live `/court` or `/result` host; `gamerholic.fun/court` and `/health` fall through to the assets canister's SPA HTML, and no `cbl.*` / `court.*` host resolves. The cabinet therefore can only run its **local CPU practice** in production. Host the Node service (`integrations/cbl`, `CBL_ORIGINS=https://gamerholic.fun`, durable `CBL_DATA`, WSS, `/result` reachable), then **rebuild/redeploy `gh_assets` with `NEXT_PUBLIC_CBL_SERVICE_URL=https://<court-host>`** — the URL is baked at build time.
+2. **Collection label is empty**, so the cabinet is in demo mode (random demo ballers). Set Moderator → Fees → **CBL collection** (Dexsta Lead Label name or id) once the collection is minted.
+3. **Refresh the ICP/USD rate** (defaults to $5.00) before enabling inserts.
+
+The original deploy checklist (kept for reference): See [`cbl-competitive-handoff.md`](./cbl-competitive-handoff.md) for the product handoff and [`cbl-arcade-integration.md`](./cbl-arcade-integration.md) for the design. Deploy order:
 
 1. **`gh_backend`** — redeploy for additive methods only; no state migration:
    `debitCblInsertNativeICP`, `getCblInsertPolicy`, `setArcadeInsertUsdMicros`,
