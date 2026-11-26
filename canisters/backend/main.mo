@@ -11359,14 +11359,18 @@ persistent actor Gamerholic {
     picksNeeded : Nat;
     transcript : [Text];
     seedReveal : Text;
+    entryFee : Nat;
+    funded : [Bool];
   };
 
   var pokerTables : [(PokerTableId, PokerTable)] = [];
   var pokerTableCounter : Nat = 0;
 
-  let POKER_START_STACK : Nat = 2_000;
+  let POKER_START_STACK : Nat = 5_000;
   let POKER_TURN_NS : Nat64 = 300_000_000_000; // 5 min per action (prototype)
-  let POKER_OFFER_SIZE : Nat = 12;
+  let POKER_OFFER_SIZE : Nat = 52;
+  let POKER_SB : Nat = 25;
+  let POKER_BB : Nat = 50;
 
   private func pokerNow() : Nat64 { Nat64.fromNat(Int.abs(Time.now())) };
 
@@ -11600,14 +11604,23 @@ persistent actor Gamerholic {
     } else {
       board := pappend(board, card);
       if (picksDone >= t.picksNeeded) {
+        let allIn = t.allIn[0] or t.allIn[1];
         switch (t.phase) {
-          case "pickingFlop" { phase := "flop" };
-          case "pickingTurn" { phase := "turn" };
-          case "pickingRiver" { phase := "river" };
+          case "pickingFlop" {
+            if (allIn) { phase := "pickingTurn"; picksNeeded := 1 }
+            else { phase := "flop"; picksNeeded := 0 };
+          };
+          case "pickingTurn" {
+            if (allIn) { phase := "pickingRiver"; picksNeeded := 1 }
+            else { phase := "turn"; picksNeeded := 0 };
+          };
+          case "pickingRiver" {
+            if (allIn) { phase := "gameOver" }
+            else { phase := "river"; picksNeeded := 0 };
+          };
           case _ {};
         };
         actingSeat := ?Nat8.fromNat(if (t.button == 0) { 1 } else { 0 });
-        picksNeeded := 0;
       } else {
         actingSeat := ?Nat8.fromNat(if (seat == 0) { 1 } else { 0 });
       };
@@ -11633,16 +11646,21 @@ persistent actor Gamerholic {
     if (phase == "flop" or phase == "turn") {
       next := { next with currentBet = 0; acted = [false, false] };
     };
+    if (t.phase == "pickingRiver" and (t.allIn[0] or t.allIn[1]) and picksDone >= t.picksNeeded) {
+      next := pokerShowdown(next);
+    };
     next
   };
 
   private func pokerApplyBet(t : PokerTable, seat : Nat8, kind : Text, amount : Nat) : PokerTable {
     let s = Nat8.toNat(seat);
     let toCall = if (t.currentBet > t.committed[s]) { t.currentBet - t.committed[s] } else { 0 };
-    // Phase 1 does not implement the all-in run-out yet; cap raises one chip
-    // below the stack so a hand cannot enter that unfinished state.
-    if (kind == "allin") { return t };
-    let maxTo = t.committed[s] + (if (t.stacks[s] > 0) { t.stacks[s] - 1 } else { 0 });
+    // Cap a bet to what the opponent can actually match, so there are never
+    // unmatched chips to return. Both players' maximum total contribution.
+    let opp = 1 - s;
+    let ownMax = t.committed[s] + t.stacks[s];
+    let oppMax = t.totalCommitted[opp] + t.stacks[opp];
+    let maxTo = if (ownMax < oppMax) { ownMax } else { oppMax };
     var next = t;
     if (kind == "fold") {
       var folded = t.folded;
@@ -11662,6 +11680,7 @@ persistent actor Gamerholic {
       var target = if (kind == "allin") { maxTo } else { amount };
       if (target < t.committed[s] + 1) { target := t.committed[s] + 1 };
       if (target > maxTo) { target := maxTo };
+      if (target <= t.committed[s]) { return t };
       let minTarget = if (t.currentBet == 0) { t.lastRaise } else { t.currentBet + t.lastRaise };
       if (target < minTarget and target < maxTo) { target := minTarget };
       if (target <= t.committed[s]) { return t };
@@ -11688,8 +11707,8 @@ persistent actor Gamerholic {
     let button = Nat8.fromNat(t.handNo % 2);
     let sb = Nat8.toNat(button);
     let bb = if (sb == 0) { 1 } else { 0 };
-    let sbAmt = if (t.stacks[sb] < 10) { t.stacks[sb] } else { 10 };
-    let bbAmt = if (t.stacks[bb] < 20) { t.stacks[bb] } else { 20 };
+    let sbAmt = if (t.stacks[sb] < POKER_SB) { t.stacks[sb] } else { POKER_SB };
+    let bbAmt = if (t.stacks[bb] < POKER_BB) { t.stacks[bb] } else { POKER_BB };
     let stacks0 = pnat(t.stacks, sb, t.stacks[sb] - sbAmt);
     let stacks1 = pnat(stacks0, bb, stacks0[bb] - bbAmt);
     let committed = [sbAmt, bbAmt];
@@ -11726,9 +11745,35 @@ persistent actor Gamerholic {
     }
   };
 
-  public shared({ caller }) func createPokerTable() : async Text {
+  private func pokerDebitEntry(id : Text, who : Principal, amount : Nat) : async Bool {
+    if (amount == 0) { return true };
+    let ledger = icrc1LedgerActor();
+    let userSub = subaccountForPrincipal(who);
+    let tableSub = subaccountForChallenge(id);
+    let fee : Nat = 10_000;
+    let balance = await ledger.icrc1_balance_of({
+      owner = Principal.fromActor(Gamerholic);
+      subaccount = ?userSub;
+    });
+    if (balance < amount + fee) { return false };
+    let result = await ledger.icrc1_transfer({
+      from_subaccount = ?userSub;
+      to = { owner = Principal.fromActor(Gamerholic); subaccount = ?tableSub };
+      amount = amount;
+      fee = ?fee;
+      memo = ?Text.encodeUtf8("Poker buy-in: " # id);
+      created_at_time = null;
+    });
+    switch (result) { case (#Ok(_)) { true }; case (#Err(_)) { false } }
+  };
+
+  public shared({ caller }) func createPokerTable(entryFee : Nat) : async Text {
     pokerTableCounter += 1;
     let id = "poker-" # Nat.toText(Int.abs(Time.now())) # "-" # Nat.toText(pokerTableCounter);
+    if (entryFee > 0) {
+      let funded = await pokerDebitEntry(id, caller, entryFee);
+      if (not funded) { return "Error: buy-in debit failed — deposit ICP to your play subaccount first" };
+    };
     let t : PokerTable = {
       id = id;
       creator = caller;
@@ -11758,6 +11803,8 @@ persistent actor Gamerholic {
       picksNeeded = 0;
       transcript = [];
       seedReveal = "";
+      entryFee = entryFee;
+      funded = [true, false];
     };
     pokerPut(t);
     id
@@ -11769,8 +11816,12 @@ persistent actor Gamerholic {
       case (?t) {
         if (t.status != 0 or t.players.size() != 1) { return false };
         if (Principal.equal(t.players[0], caller)) { return false };
+        if (t.entryFee > 0) {
+          let funded = await pokerDebitEntry(id, caller, t.entryFee);
+          if (not funded) { return false };
+        };
         let players = Array.append<Principal>(t.players, [caller]);
-        pokerPut({ t with players = players; stacks = [POKER_START_STACK, POKER_START_STACK]; status = 1; phase = "ready" });
+        pokerPut({ t with players = players; stacks = [POKER_START_STACK, POKER_START_STACK]; status = 1; phase = "ready"; funded = [true, true] });
         true
       }
     }
@@ -11781,6 +11832,7 @@ persistent actor Gamerholic {
       case null { false };
       case (?t) {
         if (t.players.size() != 2) { return false };
+        if (not (t.funded[0] and t.funded[1])) { return false };
         if (pokerPlayerSeat(t, caller) == null) { return false };
         if (t.stacks[0] == 0 or t.stacks[1] == 0) { return false };
         if (t.phase != "ready" and t.phase != "gameOver") { return false };
@@ -11867,11 +11919,11 @@ persistent actor Gamerholic {
   };
 
   public query func getPokerTableSummary(id : PokerTableId) : async ?{
-    id : Text; players : [Principal]; stacks : [Nat]; phase : Text; status : Nat; winner : ?Nat8; handNo : Nat
+    id : Text; players : [Principal]; stacks : [Nat]; phase : Text; status : Nat; winner : ?Nat8; handNo : Nat; entryFee : Nat
   } {
     switch (pokerGet(id)) {
       case null { null };
-      case (?t) { ?{ id = t.id; players = t.players; stacks = t.stacks; phase = t.phase; status = t.status; winner = t.winner; handNo = t.handNo } }
+      case (?t) { ?{ id = t.id; players = t.players; stacks = t.stacks; phase = t.phase; status = t.status; winner = t.winner; handNo = t.handNo; entryFee = t.entryFee } }
     }
   };
 
@@ -11894,6 +11946,7 @@ persistent actor Gamerholic {
     handNo : Nat;
     status : Nat;
     reveal : [[PokerCard]];
+    entryFee : Nat;
   } {
     switch (pokerGet(id)) {
       case null { null };
@@ -11922,9 +11975,81 @@ persistent actor Gamerholic {
               handNo = t.handNo;
               status = t.status;
               reveal = reveal;
+              entryFee = t.entryFee;
             }
           }
         }
+      }
+    }
+  };
+
+  /// Match payout. The table is a sit-and-go: the 3 ICP buy-ins sit in escrow
+  /// until one player owns all the chips, then the winner claims once.
+  public shared({ caller }) func claimPokerTablePrize(id : PokerTableId) : async {
+    ok : Bool; err : Text
+  } {
+    let key = "poker:" # id;
+    if (isPayoutDone(key)) { return { ok = false; err = "Already paid out" } };
+    switch (pokerGet(id)) {
+      case null { { ok = false; err = "Table not found" } };
+      case (?t) {
+        if (t.status != 2) { return { ok = false; err = "Match is not over" } };
+        let winnerSeat = if (t.stacks[0] > 0) { 0 } else { 1 };
+        let winner = t.players[winnerSeat];
+        if (not Principal.equal(caller, winner) and not isAdminCaller(caller)) {
+          return { ok = false; err = "Unauthorized — only the match winner may claim" };
+        };
+        if (t.entryFee == 0) {
+          markPayoutDone(key);
+          return { ok = true; err = "" };
+        };
+        let tableSub = subaccountForChallenge(id);
+        let ledger = icrc1LedgerActor();
+        let balance = await ledger.icrc1_balance_of({
+          owner = Principal.fromActor(Gamerholic);
+          subaccount = ?tableSub;
+        });
+        if (balance <= 50_000) {
+          return { ok = false; err = "Insufficient table escrow" };
+        };
+        let r = await distributeEscrowNative(
+          tableSub,
+          key,
+          balance,
+          winner,
+          null,
+          null,
+          headsUpPlatformFeeBps,
+        );
+        if (r.ok) { markPayoutDone(key) };
+        { ok = r.ok; err = r.err }
+      }
+    }
+  };
+
+  public shared({ caller }) func cancelPokerTable(id : PokerTableId) : async Bool {
+    let key = "poker:" # id;
+    if (isPayoutDone(key)) { return false };
+    switch (pokerGet(id)) {
+      case null { false };
+      case (?t) {
+        if (t.players.size() != 1 or not Principal.equal(t.players[0], caller)) { return false };
+        if (t.status != 0 or t.handNo != 0) { return false };
+        if (t.entryFee > 0) {
+          let tableSub = subaccountForChallenge(id);
+          let ledger = icrc1LedgerActor();
+          let balance = await ledger.icrc1_balance_of({
+            owner = Principal.fromActor(Gamerholic);
+            subaccount = ?tableSub;
+          });
+          if (balance > 10_000) {
+            let ok = await payUserPlaySub(tableSub, caller, balance, "Poker table refund");
+            if (not ok) { return false };
+          };
+        };
+        markPayoutDone(key);
+        pokerPut({ t with status = 4; phase = "cancelled" });
+        true
       }
     }
   };

@@ -272,6 +272,7 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     handNo: I.Nat,
     status: I.Nat,
     reveal: I.Vec(I.Vec(I.Nat8)),
+    entryFee: I.Nat,
   });
   const PokerTableSummary = I.Record({
     id: I.Text,
@@ -281,6 +282,7 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     status: I.Nat,
     winner: I.Opt(I.Nat8),
     handNo: I.Nat,
+    entryFee: I.Nat,
   });
 
   return I.Service({
@@ -956,12 +958,18 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     ),
     get_linked_afta_principal: I.Func([], [I.Opt(I.Text)], ["query"]),
     get_ownership_principals: I.Func([], [I.Vec(I.Text)], ["query"]),
-    createPokerTable: I.Func([], [I.Text], []),
+    createPokerTable: I.Func([I.Nat], [I.Text], []),
     joinPokerTable: I.Func([I.Text], [I.Bool], []),
     startPokerHand: I.Func([I.Text], [I.Bool], []),
     submitPokerPick: I.Func([I.Text, I.Nat8], [I.Bool], []),
     submitPokerBet: I.Func([I.Text, I.Text, I.Nat], [I.Bool], []),
     claimPokerTimeout: I.Func([I.Text], [I.Bool], []),
+    claimPokerTablePrize: I.Func(
+      [I.Text],
+      [I.Record({ ok: I.Bool, err: I.Text })],
+      [],
+    ),
+    cancelPokerTable: I.Func([I.Text], [I.Bool], []),
     getPokerTableView: I.Func([I.Text], [I.Opt(PokerTableView)], ["query"]),
     getPokerTableSummary: I.Func(
       [I.Text],

@@ -1,5 +1,5 @@
 import type { Identity } from "@dfinity/agent";
-import { createBackendActor, isCanisterConfigured } from "./canisters";
+import { createBackendActor, icpToE8s, isCanisterConfigured } from "./canisters";
 
 /** On-chain Puzzle Hold'em (gh_backend poker referee). */
 
@@ -24,6 +24,7 @@ export type PokerTableView = {
   handNo: number;
   status: number;
   reveal: number[][];
+  entryFee: number;
 };
 
 export type PokerTableSummary = {
@@ -34,6 +35,7 @@ export type PokerTableSummary = {
   status: number;
   winner: number | null;
   handNo: number;
+  entryFee: number;
 };
 
 type RawView = {
@@ -55,6 +57,7 @@ type RawView = {
   handNo: bigint;
   status: bigint;
   reveal: (Uint8Array | number[])[];
+  entryFee: bigint;
 };
 
 
@@ -66,15 +69,18 @@ type RawSummary = {
   status: bigint;
   winner: [] | [number | bigint];
   handNo: bigint;
+  entryFee: bigint;
 };
 
 type PokerActor = {
-  createPokerTable: () => Promise<string>;
+  createPokerTable: (entryFee: bigint) => Promise<string>;
   joinPokerTable: (id: string) => Promise<boolean>;
   startPokerHand: (id: string) => Promise<boolean>;
   submitPokerPick: (id: string, offerId: number) => Promise<boolean>;
   submitPokerBet: (id: string, kind: string, amount: bigint) => Promise<boolean>;
   claimPokerTimeout: (id: string) => Promise<boolean>;
+  claimPokerTablePrize: (id: string) => Promise<{ ok: boolean; err: string }>;
+  cancelPokerTable: (id: string) => Promise<boolean>;
   getPokerTableView: (id: string) => Promise<[] | [RawView]>;
   getPokerTableSummary: (id: string) => Promise<[] | [RawSummary]>;
 };
@@ -111,6 +117,7 @@ function mapView(v: RawView): PokerTableView {
     handNo: num(v.handNo),
     status: num(v.status),
     reveal: v.reveal.map(bytes),
+    entryFee: num(v.entryFee),
   };
 }
 
@@ -125,9 +132,14 @@ async function actorFor(identity?: Identity | null) {
   return actor;
 }
 
-export async function createPokerTable(identity?: Identity | null): Promise<string> {
+export async function createPokerTable(
+  entryFeeIcp: number,
+  identity?: Identity | null,
+): Promise<string> {
   const actor = (await actorFor(identity)) as unknown as PokerActor;
-  return (await actor.createPokerTable()) as string;
+  const id = (await actor.createPokerTable(icpToE8s(entryFeeIcp))) as string;
+  if (String(id).startsWith("Error:")) throw new Error(String(id));
+  return id;
 }
 
 export async function joinPokerTable(id: string, identity?: Identity | null): Promise<boolean> {
@@ -191,5 +203,22 @@ export async function loadPokerTableSummary(
     status: num(raw.status),
     winner: raw.winner.length ? num(raw.winner[0]) : null,
     handNo: num(raw.handNo),
+    entryFee: num(raw.entryFee),
   };
+}
+
+export async function claimPokerTablePrize(
+  id: string,
+  identity?: Identity | null,
+): Promise<{ ok: boolean; err: string }> {
+  const actor = (await actorFor(identity)) as unknown as PokerActor;
+  return (await actor.claimPokerTablePrize(id)) as { ok: boolean; err: string };
+}
+
+export async function cancelPokerTable(
+  id: string,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = (await actorFor(identity)) as unknown as PokerActor;
+  return (await actor.cancelPokerTable(id)) as boolean;
 }

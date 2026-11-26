@@ -1,8 +1,9 @@
 # Puzzle Hold'em — on-chain referee design
 
-**Status:** phase 1 implemented in `gh_backend` (free heads-up tables). This is
-the canister-dealer path that replaces host-reported results and player
-confirmations. See "Phase 1 implementation" below for what is and is not live.
+**Status:** phase 1 implemented in `gh_backend` (3 ICP heads-up sit-and-go,
+5,000-chip stacks, 52-card offers). This is the canister-dealer path that
+replaces host-reported results and player confirmations. See "Phase 1
+implementation" below for what is and is not live.
 
 ---
 
@@ -14,21 +15,27 @@ The canister now owns a free heads-up table:
 | --- | --- |
 | Table / seat / hand state | `canisters/backend/main.mo`, `PokerTable` |
 | `raw_rand` shuffle, Fisher–Yates with `Random.Finite` | `pokerShuffle`, `pokerBegin` |
-| Opaque 12-card offer with tally puzzles (no card id in the view) | `pokerMakeOffer`, `getPokerTableView` |
-| Hole/board picks, turn order, 30 s–5 min clock | `submitPokerPick`, `claimPokerTimeout` |
-| Preflop/flop/turn/river betting, fold/call/check/raise | `submitPokerBet` |
-| 7-card evaluator, split pots, unmatched-bet refund | `pokerBest`, `pokerEval5`, `pokerEndHand` |
-| Seat-scoped views; opponent holes only at showdown | `getPokerTableView` |
+| Opaque full-deck offer with tally puzzles (no card id in the view) | `pokerMakeOffer`, `getPokerTableView` |
+| Hole/board picks, turn order, 5-minute prototype clock | `submitPokerPick`, `claimPokerTimeout` |
+| Preflop/flop/turn/river betting, fold/check/call/bet/raise/all-in | `submitPokerBet` |
+| Match-capped bets, so there are no unmatched chips | `pokerApplyBet` |
+| All-in run-out: board picks continue, betting is skipped | `pokerApplyPick`, `pokerAdvance` |
+| 7-card evaluator, split pots | `pokerBest`, `pokerEval5`, `pokerEndHand` |
+| 3 ICP buy-in escrow per player; match payout only when one player owns all chips | `createPokerTable`, `joinPokerTable`, `claimPokerTablePrize` |
+| Cancel/refund before the match starts | `cancelPokerTable` |
 | Client page | `/arcade/puzzle-poker/onchain` |
 
-Tested on a local replica with two identities: two complete hands, a fold, seat
-privacy for a third principal, and a canister-computed winner. The action clock
-is 5 minutes in the prototype.
+Tested on a local replica with two identities: two complete hands, a fold, a
+3 ICP-shaped buy-in path (free-mode local), an all-in/call with 5,000-chip
+stacks and a run-out to a 10,000/0 match, a third principal receiving `null`
+views, and a one-shot winner claim. The action clock is 5 minutes in the
+prototype.
 
-**Not built yet:** paid buy-in/escrow (tables are free), per-action or per-table
-cycle billing, all-in run-out (raises are capped one chip below stack), the full
-puzzle art (offers are tally pips), commit–reveal, and browser end-to-end tests.
-The design below is the target for those pieces.
+**Not built yet:** the paid path has not been exercised against a live ICP
+ledger locally (no ledger in the local replica), per-action or per-table cycle
+billing, the full Saloon puzzle art (offers are tally pips), commit–reveal,
+browser end-to-end tests, and a mainnet deploy. The design below is the target
+for those pieces.
 
 ---
 

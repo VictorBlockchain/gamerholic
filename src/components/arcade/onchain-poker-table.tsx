@@ -17,6 +17,8 @@ import {
 import { GhButton, GhSurface } from "@/components/ui";
 import { useSession } from "@/components/providers/session-context";
 import {
+  cancelPokerTable,
+  claimPokerTablePrize,
   claimPokerTimeout,
   createPokerTable,
   joinPokerTable,
@@ -152,7 +154,7 @@ export default function OnchainPokerTable() {
 
   const create = () =>
     act(async () => {
-      const id = await createPokerTable(identity);
+      const id = await createPokerTable(3, identity);
       setTableId(id);
       window.history.replaceState(null, "", `?table=${encodeURIComponent(id)}`);
     }, "Could not create a table.");
@@ -174,6 +176,20 @@ export default function OnchainPokerTable() {
 
   const timeout = () =>
     act(() => claimPokerTimeout(tableId, identity), "No expired turn to claim.");
+
+  const cancelTable = () =>
+    act(async () => {
+      const ok = await cancelPokerTable(tableId, identity);
+      if (!ok) throw new Error("Could not cancel this table");
+      return true;
+    }, "Could not cancel this table.");
+
+  const claimPrize = () =>
+    act(async () => {
+      const r = await claimPokerTablePrize(tableId, identity);
+      if (!r.ok) throw new Error(r.err || "Prize claim failed");
+      return true;
+    }, "Prize claim failed.");
 
   const seat = view?.seat ?? null;
   const myTurn = seat != null && view?.actingSeat === seat;
@@ -259,7 +275,9 @@ export default function OnchainPokerTable() {
             <VStack align="stretch" gap="3">
               <Text fontWeight="bold">Open a table</Text>
               <Text fontSize="sm" color="fg.muted">
-                Create a free heads-up table, then send the link to the other player.
+                3 ICP buy-in each (6 ICP pot) · 5,000 chips each · heads-up,
+                sit-and-go. The match ends when one player owns all 10,000 chips;
+                the winner claims the pot once.
               </Text>
               <HStack wrap="wrap" gap="2">
                 <GhButton variant="prize" onClick={() => void create()} disabled={!isLoggedIn || busy}>
@@ -296,9 +314,14 @@ export default function OnchainPokerTable() {
                   </Badge>
                   <Badge colorPalette="purple">{phaseLabel(view?.phase ?? summary?.phase ?? "")}</Badge>
                   {view ? (
-                    <Badge variant="subtle">
-                      Hand {view.handNo} · pot {view.pot}
-                    </Badge>
+                    <>
+                      <Badge variant="subtle">
+                        Hand {view.handNo} · pot {view.pot} chips
+                      </Badge>
+                      <Badge variant="subtle">
+                        {Number(view.entryFee) / 1e8} ICP each
+                      </Badge>
+                    </>
                   ) : null}
                   {view?.deadlineMs ? (
                     <Badge colorPalette={secondsLeft <= 8 ? "red" : "gray"} variant="subtle">
@@ -320,6 +343,16 @@ export default function OnchainPokerTable() {
                   {view && secondsLeft === 0 && view.deadlineMs > 0 && view.actingSeat != null ? (
                     <GhButton variant="soft" size="sm" onClick={() => void timeout()} disabled={busy}>
                       Claim timeout
+                    </GhButton>
+                  ) : null}
+                  {view && view.status === 0 && view.players.length === 1 && view.seat === 0 ? (
+                    <GhButton variant="soft" size="sm" onClick={() => void cancelTable()} disabled={busy}>
+                      Cancel & refund
+                    </GhButton>
+                  ) : null}
+                  {view && view.status === 2 && view.entryFee > 0 && view.stacks[view.seat] > 0 ? (
+                    <GhButton variant="prize" size="sm" onClick={() => void claimPrize()} disabled={busy}>
+                      Claim {((view.entryFee * 2) / 1e8).toFixed(2)} ICP pot
                     </GhButton>
                   ) : null}
                 </HStack>
@@ -437,6 +470,7 @@ export default function OnchainPokerTable() {
                       <Text fontSize="xs" fontWeight="bold" color="fg.muted" mb="2">
                         YOUR PICK · COUNT THE SUIT
                       </Text>
+                      <Box maxH="360px" overflowY="auto" pr="1">
                       <SimpleGrid columns={{ base: 2, sm: 3, md: 4 }} gap="2">
                         {view.offer.map((o) => {
                           const p = parsePuzzle(o.puzzle);
@@ -454,6 +488,7 @@ export default function OnchainPokerTable() {
                           );
                         })}
                       </SimpleGrid>
+                      </Box>
                     </Box>
                   ) : null}
 
@@ -473,6 +508,9 @@ export default function OnchainPokerTable() {
                       />
                       <GhButton variant="prize" onClick={() => void bet("raise")} disabled={busy}>
                         {view.currentBet > 0 ? "Raise to" : "Bet"}
+                      </GhButton>
+                      <GhButton variant="soft" onClick={() => void bet("allin")} disabled={busy}>
+                        All-in
                       </GhButton>
                     </HStack>
                   ) : null}
@@ -509,9 +547,10 @@ export default function OnchainPokerTable() {
         ) : null}
 
         <Text fontSize="xs" color="fg.muted">
-          Free beta: no ICP escrow yet. The canister is the dealer and the winner;
-          node providers can read live canister state, so this mode is not for
-          high-stakes hands.
+          The canister is the dealer, clock and winner. Buy-ins sit in a table
+          escrow until one player owns all the chips; the winner pays out once,
+          not per hand. Node providers can read live canister state, so this
+          beta is not for high-stakes hands.
         </Text>
       </VStack>
     </Box>
