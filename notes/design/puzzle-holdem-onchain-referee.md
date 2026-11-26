@@ -1,10 +1,10 @@
 # Puzzle Hold'em — on-chain referee design
 
-**Status:** phase 1 implemented in `gh_backend` (heads-up sit-and-go, 10,000-chip
-stacks, 52-card offers, arbitrary ICP buy-in, randomized time-blind escalation,
-issue reports). This is the canister-dealer path that replaces host-reported
-results and player confirmations. See "Phase 1 implementation" below for what is
-and is not live.
+**Status:** single-table FFA sit-and-go implemented in `gh_backend` for 2–9
+players: 10,000-chip stacks, 52-card offers, arbitrary ICP buy-in, randomized
+time-blind escalation, side pots, issue reports. This is the canister-dealer
+path that replaces host-reported results and player confirmations. See "Phase 1
+implementation" below for what is and is not live.
 
 ---
 
@@ -14,7 +14,7 @@ The canister now owns a free heads-up table:
 
 | Piece | Where |
 | --- | --- |
-| Table / seat / hand state | `canisters/backend/main.mo`, `PokerTable` |
+| 2–9 seat table / seat / hand state, side pots, eliminations | `canisters/backend/main.mo`, `PokerTable` |
 | `raw_rand` shuffle, Fisher–Yates with `Random.Finite` | `pokerShuffle`, `pokerBegin` |
 | Opaque full-deck offer with tally puzzles (no card id in the view) | `pokerMakeOffer`, `getPokerTableView` |
 | Hole/board picks, turn order, 5-minute prototype clock | `submitPokerPick`, `claimPokerTimeout` |
@@ -34,13 +34,12 @@ stacks and a run-out to a 10,000/0 match, a third principal receiving `null`
 views, and a one-shot winner claim. The action clock is 5 minutes in the
 prototype.
 
-**Not built yet / production blockers:** 2–9 seat FFA tables (side pots, action
-order, eliminations), tournament/bracket orchestration, the paid path exercised
-against a live ICP ledger (no ledger in the local replica), per-action or
-per-table cycle billing, the full Saloon puzzle art (offers are tally pips),
-commit–reveal, browser end-to-end tests, an external audit, and a mainnet
-deploy. The current on-chain table is heads-up only; do not call the group-play
-mode production-ready yet.
+**Not built yet / production blockers:** multi-table tournament/bracket
+orchestration, the paid path exercised against a live ICP ledger (no ledger in
+the local replica), per-action or per-table cycle billing, the full Saloon
+puzzle art (offers are tally pips), commit–reveal, browser end-to-end tests, an
+external audit, and a mainnet deploy. The single-table 2–9 FFA is implemented;
+multi-table tournament mode is not.
 
 ---
 

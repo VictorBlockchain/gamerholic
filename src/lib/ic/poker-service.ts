@@ -8,6 +8,7 @@ export type PokerOffer = { offerId: number; puzzle: string };
 export type PokerTableView = {
   id: string;
   seat: number;
+  maxPlayers: number;
   players: string[];
   stacks: number[];
   pot: number;
@@ -33,6 +34,7 @@ export type PokerTableView = {
 
 export type PokerTableSummary = {
   id: string;
+  maxPlayers: number;
   players: string[];
   stacks: number[];
   phase: string;
@@ -49,6 +51,7 @@ export type PokerTableSummary = {
 type RawView = {
   id: string;
   seat: number | bigint;
+  maxPlayers: bigint;
   players: { toText(): string }[];
   stacks: bigint[];
   pot: bigint;
@@ -75,6 +78,7 @@ type RawView = {
 
 type RawSummary = {
   id: string;
+  maxPlayers: bigint;
   players: { toText(): string }[];
   stacks: bigint[];
   phase: string;
@@ -107,7 +111,7 @@ type RawIssue = {
 };
 
 type PokerActor = {
-  createPokerTable: (entryFee: bigint) => Promise<string>;
+  createPokerTable: (maxPlayers: bigint, entryFee: bigint) => Promise<string>;
   joinPokerTable: (id: string) => Promise<boolean>;
   startPokerHand: (id: string) => Promise<boolean>;
   submitPokerPick: (id: string, offerId: number) => Promise<boolean>;
@@ -138,6 +142,7 @@ function mapView(v: RawView): PokerTableView {
   return {
     id: v.id,
     seat: num(v.seat),
+    maxPlayers: num(v.maxPlayers),
     players: v.players.map((p) => p.toText()),
     stacks: v.stacks.map(num),
     pot: num(v.pot),
@@ -174,11 +179,12 @@ async function actorFor(identity?: Identity | null) {
 }
 
 export async function createPokerTable(
+  maxPlayers: number,
   entryFeeIcp: number,
   identity?: Identity | null,
 ): Promise<string> {
   const actor = (await actorFor(identity)) as unknown as PokerActor;
-  const id = (await actor.createPokerTable(icpToE8s(entryFeeIcp))) as string;
+  const id = (await actor.createPokerTable(BigInt(maxPlayers), icpToE8s(entryFeeIcp))) as string;
   if (String(id).startsWith("Error:")) throw new Error(String(id));
   return id;
 }
@@ -238,6 +244,7 @@ export async function loadPokerTableSummary(
   if (!raw) return null;
   return {
     id: raw.id,
+    maxPlayers: num(raw.maxPlayers),
     players: raw.players.map((p) => p.toText()),
     stacks: raw.stacks.map(num),
     phase: raw.phase,

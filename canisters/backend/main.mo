@@ -11321,10 +11321,10 @@ persistent actor Gamerholic {
   };
 
   // ============================================================================
-  // PUZZLE HOLD'EM — ON-CHAIN HEADS-UP REFEREE (phase 1, free tables)
-  // The canister owns the deck, offers, turn order and winner. Clients submit
-  // actions, never state. Views are caller-scoped; the deck and the opponent's
-  // hole cards never leave the canister.
+  // ============================================================================
+  // PUZZLE HOLD'EM — ON-CHAIN FFA REFEREE (2–9 seats)
+  // The canister owns the deck, offers, action order, side pots and winner.
+  // Clients submit actions, never state; views are caller-scoped.
   // ============================================================================
 
   type PokerTableId = Text;
@@ -11333,7 +11333,10 @@ persistent actor Gamerholic {
   type PokerTable = {
     id : PokerTableId;
     creator : Principal;
+    maxPlayers : Nat;
+    entryFee : Nat;
     players : [Principal];
+    funded : [Bool];
     stacks : [Nat];
     holes : [[PokerCard]];
     board : [PokerCard];
@@ -11359,8 +11362,6 @@ persistent actor Gamerholic {
     picksNeeded : Nat;
     transcript : [Text];
     seedReveal : Text;
-    entryFee : Nat;
-    funded : [Bool];
     blindBaseSb : Nat;
     blindBaseBb : Nat;
     blindIntervalNs : Nat64;
@@ -11383,12 +11384,14 @@ persistent actor Gamerholic {
   var pokerIssueCounter : Nat = 0;
 
   let POKER_START_STACK : Nat = 10_000;
-  let POKER_TURN_NS : Nat64 = 300_000_000_000; // 5 min per action (prototype)
+  let POKER_TURN_NS : Nat64 = 300_000_000_000;
   let POKER_OFFER_SIZE : Nat = 52;
   let POKER_SB : Nat = 50;
   let POKER_BB : Nat = 100;
 
   private func pokerNow() : Nat64 { Nat64.fromNat(Int.abs(Time.now())) };
+  private func pmin(a : Nat, b : Nat) : Nat { if (a < b) { a } else { b } };
+  private func pmax(a : Nat, b : Nat) : Nat { if (a > b) { a } else { b } };
 
   private func pokerGet(id : PokerTableId) : ?PokerTable {
     for ((k, v) in pokerTables.vals()) { if (k == id) { return ?v } };
@@ -11417,26 +11420,21 @@ persistent actor Gamerholic {
   private func pappend(xs : [PokerCard], c : PokerCard) : [PokerCard] {
     Array.append<PokerCard>(xs, [c])
   };
-  private func pcontains(xs : [PokerCard], c : PokerCard) : Bool {
-    for (x in xs.vals()) { if (x == c) { return true } };
-    false
-  };
   private func premove(xs : [PokerCard], c : PokerCard) : [PokerCard] {
     Array.filter<PokerCard>(xs, func(x) { x != c })
   };
-  private func psum(xs : [Nat]) : Nat {
-    var n = 0; for (x in xs.vals()) { n += x }; n
+  private func psum(xs : [Nat]) : Nat { var n = 0; for (x in xs.vals()) { n += x }; n };
+  private func pokerMaxCommitted(t : PokerTable) : Nat {
+    var m = 0; var i = 0;
+    while (i < t.maxPlayers) { if (pokerSeated(t, i) and t.committed[i] > m) { m := t.committed[i] }; i += 1 };
+    m
   };
 
-  private func pokerDeck() : [PokerCard] {
-    Array.tabulate<PokerCard>(52, func(i) { Nat8.fromNat(i) })
-  };
+  private func pokerDeck() : [PokerCard] { Array.tabulate<PokerCard>(52, func(i) { Nat8.fromNat(i) }) };
   private func pokerRank(c : PokerCard) : Nat { 2 + (Nat8.toNat(c) / 4) };
   private func pokerSuit(c : PokerCard) : Nat { Nat8.toNat(c) % 4 };
   private func pokerSuitText(c : PokerCard) : Text {
-    switch (pokerSuit(c)) {
-      case 0 { "c" }; case 1 { "d" }; case 2 { "h" }; case _ { "s" };
-    }
+    switch (pokerSuit(c)) { case 0 { "c" }; case 1 { "d" }; case 2 { "h" }; case _ { "s" } }
   };
   private func pokerRankText(c : PokerCard) : Text {
     switch (pokerRank(c)) {
@@ -11445,21 +11443,16 @@ persistent actor Gamerholic {
     }
   };
   private func pokerCardCode(c : PokerCard) : Text { pokerRankText(c) # pokerSuitText(c) };
-
-  /// Puzzle text sent to the client: the suit and the count encode the card,
-  /// but the card id itself is not in the offer.
   private func pokerPuzzle(c : PokerCard) : Text {
     let value = if (pokerRank(c) == 14) { 1 } else { pokerRank(c) };
     "{\"kind\":\"tally\",\"suit\":\"" # pokerSuitText(c) # "\",\"count\":" # Nat.toText(value) # "}"
   };
-
   private func pokerMakeOffer(deck : [PokerCard]) : [PokerOffer] {
-    let n = if (deck.size() < POKER_OFFER_SIZE) { deck.size() } else { POKER_OFFER_SIZE };
+    let n = pmin(deck.size(), POKER_OFFER_SIZE);
     Array.tabulate<PokerOffer>(n, func(i) {
       { offerId = Nat8.fromNat(i); card = deck[i]; puzzle = pokerPuzzle(deck[i]) }
     })
   };
-
   private func pokerShuffle(deck : [PokerCard], seed : Blob) : [PokerCard] {
     let rng = Random.Finite(seed);
     var cards = deck;
@@ -11471,7 +11464,7 @@ persistent actor Gamerholic {
       while (not ok) {
         switch (rng.range(6)) {
           case (?v) { if (v < bound) { j := v; ok := true } };
-          case null { j := 0; ok := true }; // 96 bytes is ample; never expected
+          case null { j := 0; ok := true };
         };
       };
       let a = cards[i];
@@ -11484,6 +11477,46 @@ persistent actor Gamerholic {
     cards
   };
 
+  private func pokerSeated(t : PokerTable, s : Nat) : Bool { s < t.players.size() };
+  private func pokerActive(t : PokerTable, s : Nat) : Bool { pokerSeated(t, s) and t.stacks[s] > 0 };
+  private func pokerInHand(t : PokerTable, s : Nat) : Bool { pokerSeated(t, s) and not t.folded[s] };
+  private func pokerCanAct(t : PokerTable, s : Nat) : Bool {
+    pokerInHand(t, s) and not t.allIn[s] and t.stacks[s] > 0
+  };
+  private func pokerActiveCount(t : PokerTable) : Nat {
+    var n = 0; var i = 0;
+    while (i < t.maxPlayers) { if (pokerActive(t, i)) { n += 1 }; i += 1 };
+    n
+  };
+  private func pokerInHandCount(t : PokerTable) : Nat {
+    var n = 0; var i = 0;
+    while (i < t.maxPlayers) { if (pokerInHand(t, i)) { n += 1 }; i += 1 };
+    n
+  };
+  private func pokerCanActCount(t : PokerTable) : Nat {
+    var n = 0; var i = 0;
+    while (i < t.maxPlayers) { if (pokerCanAct(t, i)) { n += 1 }; i += 1 };
+    n
+  };
+  private func pokerNext(t : PokerTable, from : Nat, pred : (Nat) -> Bool) : ?Nat8 {
+    var k = 1;
+    while (k <= t.maxPlayers) {
+      let i = (from + k) % t.maxPlayers;
+      if (pred(i)) { return ?Nat8.fromNat(i) };
+      k += 1;
+    };
+    null
+  };
+  private func pokerRing(t : PokerTable, from : Nat, pred : (Nat) -> Bool) : [Nat8] {
+    var out : [Nat8] = [];
+    var k = 1;
+    while (k <= t.maxPlayers) {
+      let i = (from + k) % t.maxPlayers;
+      if (pred(i)) { out := Array.append<Nat8>(out, [Nat8.fromNat(i)]) };
+      k += 1;
+    };
+    out
+  };
   private func pokerPlayerSeat(t : PokerTable, caller : Principal) : ?Nat8 {
     var i = 0;
     for (p in t.players.vals()) {
@@ -11491,232 +11524,6 @@ persistent actor Gamerholic {
       i += 1;
     };
     null
-  };
-
-  private func pokerActor(t : PokerTable) : ?Nat8 { t.actingSeat };
-
-  private func pokerMatch(t : PokerTable) : Nat {
-    let a = t.totalCommitted[0];
-    let b = t.totalCommitted[1];
-    if (a < b) { a } else { b }
-  };
-
-  private func pokerBlinds(t : PokerTable) : (Nat, Nat) {
-    let sb = Nat8.toNat(t.button);
-    let bb = if (sb == 0) { 1 } else { 0 };
-    (sb, bb)
-  };
-
-  private func pokerStartStreet(t : PokerTable, phase : Text, need : Nat) : PokerTable {
-    { t with
-      phase = phase;
-      picksDone = 0;
-      picksNeeded = need;
-      actingSeat = ?Nat8.fromNat(if (t.button == 0) { 1 } else { 0 });
-      currentBet = 0;
-      lastRaise = t.lastRaise;
-      acted = [false, false];
-      deadline = pokerNow() + POKER_TURN_NS;
-      offer = pokerMakeOffer(t.deck);
-    }
-  };
-
-  private func pokerEndHand(t : PokerTable, winner : ?Nat8, foldedEnd : Bool) : PokerTable {
-    var stacks = t.stacks;
-    var pot = t.pot;
-    var newWinner = winner;
-    if (foldedEnd) {
-      switch (winner) {
-        case (?w) { stacks := pnat(stacks, Nat8.toNat(w), stacks[Nat8.toNat(w)] + pot) };
-        case null {};
-      };
-    } else {
-      // Refund unmatched chips, then pay the matched pot.
-      let matched = pokerMatch(t);
-      let pot2 = matched * 2;
-      var i = 0;
-      while (i < 2) {
-        let total = t.totalCommitted[i];
-        if (total > matched) { stacks := pnat(stacks, i, stacks[i] + (total - matched)) };
-        i += 1;
-      };
-      pot := pot2;
-      switch (winner) {
-        case (?w) { stacks := pnat(stacks, Nat8.toNat(w), stacks[Nat8.toNat(w)] + pot2) };
-        case null {
-          // split (odd chip to the button)
-          let half = pot2 / 2;
-          stacks := pnat(stacks, 0, stacks[0] + half);
-          stacks := pnat(stacks, 1, stacks[1] + (pot2 - half));
-        };
-      };
-    };
-    { t with
-      stacks = stacks;
-      pot = 0;
-      phase = "gameOver";
-      actingSeat = (null : ?Nat8);
-      winner = newWinner;
-      deadline = (0 : Nat64);
-      status = if (stacks[0] == 0 or stacks[1] == 0) { 2 } else { 1 };
-      seedReveal = t.seedReveal;
-      transcript = Array.append(t.transcript, ["hand " # Nat.toText(t.handNo) # " over"]);
-    }
-  };
-
-  private func pokerShowdown(t : PokerTable) : PokerTable {
-    if (t.board.size() < 5 or t.holes[0].size() < 2 or t.holes[1].size() < 2) {
-      return { t with phase = "gameOver"; actingSeat = null; };
-    };
-    let h0 = Array.append<PokerCard>(t.holes[0], t.board);
-    let h1 = Array.append<PokerCard>(t.holes[1], t.board);
-    let s0 = pokerBest(h0);
-    let s1 = pokerBest(h1);
-    let cmp = pokerCompare(s0, s1);
-    let winner : ?Nat8 = if (cmp > 0) { ?0 } else if (cmp < 0) { ?1 } else { null };
-    pokerEndHand(t, winner, false)
-  };
-
-  private func pokerAdvance(t : PokerTable) : PokerTable {
-    if (t.folded[0] or t.folded[1]) {
-      let w : ?Nat8 = if (t.folded[0]) { ?1 } else { ?0 };
-      return pokerEndHand(t, w, true);
-    };
-    let bothAllIn = t.allIn[0] and t.allIn[1];
-    let settled = t.acted[0] and t.acted[1] and t.committed[0] == t.committed[1];
-    // A call of a short all-in leaves the totals unequal; the excess is
-    // refunded at showdown, but the betting round is over.
-    let allInSettled = (t.allIn[0] or t.allIn[1]) and t.acted[0] and t.acted[1];
-    if (not bothAllIn and not settled and not allInSettled) { return t };
-    switch (t.phase) {
-      case "preflop" { pokerStartStreet(t, "pickingFlop", 3) };
-      case "flop" { pokerStartStreet(t, "pickingTurn", 1) };
-      case "turn" { pokerStartStreet(t, "pickingRiver", 1) };
-      case "river" { pokerShowdown(t) };
-      case _ { t };
-    }
-  };
-
-  private func pokerApplyPick(t : PokerTable, seat : Nat8, offerId : Nat8) : PokerTable {
-    let idx = Nat8.toNat(offerId);
-    if (idx >= t.offer.size()) { return t };
-    let card = t.offer[idx].card;
-    let deck = premove(t.deck, card);
-    let offer = pokerMakeOffer(deck);
-    let picksDone = t.picksDone + 1;
-    var holes = t.holes;
-    var board = t.board;
-    var phase = t.phase;
-    var actingSeat : ?Nat8 = null;
-    var picksNeeded = t.picksNeeded;
-    if (t.phase == "pickingHole") {
-      let s = Nat8.toNat(seat);
-      holes := pcards(holes, s, pappend(holes[s], card));
-      if (picksDone >= 4) {
-        phase := "preflop";
-        let (sb, _) = pokerBlinds(t);
-        actingSeat := ?Nat8.fromNat(sb);
-        picksNeeded := 0;
-      } else {
-        actingSeat := ?t.pickOrder[picksDone];
-      };
-    } else {
-      board := pappend(board, card);
-      if (picksDone >= t.picksNeeded) {
-        let allIn = t.allIn[0] or t.allIn[1];
-        switch (t.phase) {
-          case "pickingFlop" {
-            if (allIn) { phase := "pickingTurn"; picksNeeded := 1 }
-            else { phase := "flop"; picksNeeded := 0 };
-          };
-          case "pickingTurn" {
-            if (allIn) { phase := "pickingRiver"; picksNeeded := 1 }
-            else { phase := "turn"; picksNeeded := 0 };
-          };
-          case "pickingRiver" {
-            if (allIn) { phase := "gameOver" }
-            else { phase := "river"; picksNeeded := 0 };
-          };
-          case _ {};
-        };
-        actingSeat := ?Nat8.fromNat(if (t.button == 0) { 1 } else { 0 });
-      } else {
-        actingSeat := ?Nat8.fromNat(if (seat == 0) { 1 } else { 0 });
-      };
-    };
-    var next : PokerTable = {
-      t with
-      holes = holes;
-      board = board;
-      deck = deck;
-      offer = offer;
-      phase = phase;
-      actingSeat = actingSeat;
-      picksDone = picksDone;
-      picksNeeded = picksNeeded;
-      deadline = pokerNow() + POKER_TURN_NS;
-      transcript = Array.append(t.transcript, ["pick " # Nat8.toText(seat) # " -> " # pokerCardCode(card)]);
-    };
-    if (phase == "preflop") {
-      let blinds = pokerBlinds(t);
-      let bb = blinds.1;
-      next := { next with currentBet = t.committed[bb]; lastRaise = t.committed[bb]; acted = [false, false] };
-    };
-    if (phase == "flop" or phase == "turn") {
-      next := { next with currentBet = 0; acted = [false, false] };
-    };
-    if (t.phase == "pickingRiver" and (t.allIn[0] or t.allIn[1]) and picksDone >= t.picksNeeded) {
-      next := pokerShowdown(next);
-    };
-    next
-  };
-
-  private func pokerApplyBet(t : PokerTable, seat : Nat8, kind : Text, amount : Nat) : PokerTable {
-    let s = Nat8.toNat(seat);
-    let toCall = if (t.currentBet > t.committed[s]) { t.currentBet - t.committed[s] } else { 0 };
-    // Standard poker: a player may bet their whole stack. If the opponent can
-    // only call for less, the unmatched excess is returned at showdown.
-    let maxTo = t.committed[s] + t.stacks[s];
-    var next = t;
-    if (kind == "fold") {
-      var folded = t.folded;
-      folded := pbool(folded, s, true);
-      let w : ?Nat8 = if (s == 0) { ?1 } else { ?0 };
-      return pokerEndHand({ t with folded = folded; transcript = Array.append(t.transcript, ["fold " # Nat8.toText(seat)]) }, w, true);
-    } else if (kind == "check") {
-      if (toCall > 0) { return t };
-      next := { t with acted = pbool(t.acted, s, true); transcript = Array.append(t.transcript, ["check " # Nat8.toText(seat)]) };
-    } else if (kind == "call") {
-      let pay = if (toCall < t.stacks[s]) { toCall } else { t.stacks[s] };
-      let stacks = pnat(t.stacks, s, t.stacks[s] - pay);
-      let committed = pnat(t.committed, s, t.committed[s] + pay);
-      let total = pnat(t.totalCommitted, s, t.totalCommitted[s] + pay);
-      next := { t with stacks = stacks; committed = committed; totalCommitted = total; pot = t.pot + pay; acted = pbool(t.acted, s, true); allIn = pbool(t.allIn, s, stacks[s] == 0); transcript = Array.append(t.transcript, ["call " # Nat.toText(pay) # " " # Nat8.toText(seat)]) };
-    } else {
-      var target = if (kind == "allin") { maxTo } else { amount };
-      if (target < t.committed[s] + 1) { target := t.committed[s] + 1 };
-      if (target > maxTo) { target := maxTo };
-      if (target <= t.committed[s]) { return t };
-      let minTarget = if (t.currentBet == 0) { t.lastRaise } else { t.currentBet + t.lastRaise };
-      if (target < minTarget and target < maxTo) { target := minTarget };
-      if (target <= t.committed[s]) { return t };
-      let pay = target - t.committed[s];
-      let stacks = pnat(t.stacks, s, t.stacks[s] - pay);
-      let committed = pnat(t.committed, s, target);
-      let total = pnat(t.totalCommitted, s, t.totalCommitted[s] + pay);
-      let raise = target > t.currentBet;
-      let lastRaise = if (raise) { target - t.currentBet } else { t.lastRaise };
-      var acted = pbool(t.acted, s, true);
-      if (raise) { acted := [false, false]; acted := pbool(acted, s, true) };
-      next := { t with stacks = stacks; committed = committed; totalCommitted = total; pot = t.pot + pay; currentBet = if (raise) { target } else { t.currentBet }; lastRaise = lastRaise; acted = acted; allIn = pbool(t.allIn, s, stacks[s] == 0); transcript = Array.append(t.transcript, [kind # " " # Nat.toText(target) # " " # Nat8.toText(seat)]) };
-    };
-    let advanced = pokerAdvance(next);
-    if (advanced.phase == next.phase and advanced.actingSeat != null) {
-      // The street is still open; heads-up means the other seat acts next.
-      { advanced with actingSeat = ?Nat8.fromNat(1 - s) }
-    } else {
-      advanced
-    }
   };
 
   private func pokerCurrentBlinds(t : PokerTable) : (Nat, Nat) {
@@ -11734,7 +11541,6 @@ persistent actor Gamerholic {
     if (sb < 1) { sb := 1 };
     (sb, sb * 2)
   };
-
   private func pokerBlindLevel(t : PokerTable) : Nat64 {
     if (t.blindStartedAt == 0) { return 0 };
     let now = pokerNow();
@@ -11742,50 +11548,526 @@ persistent actor Gamerholic {
     (now - t.blindStartedAt) / t.blindIntervalNs
   };
 
+  private func pokerFinish(t : PokerTable) : PokerTable {
+    let active = pokerActiveCount(t);
+    let winner : ?Nat8 = if (active == 1) {
+      var w : ?Nat8 = null;
+      var i = 0;
+      while (i < t.maxPlayers) {
+        if (pokerActive(t, i)) { w := ?Nat8.fromNat(i) };
+        i += 1;
+      };
+      w
+    } else { t.winner };
+    { t with
+      phase = "gameOver";
+      actingSeat = (null : ?Nat8);
+      winner = winner;
+      status = if (active <= 1) { 2 } else { 1 };
+      deadline = (0 : Nat64);
+      folded = Array.tabulate<Bool>(t.maxPlayers, func(i) { if (pokerActive(t, i)) { t.folded[i] } else { true } });
+    }
+  };
+
+  private func pokerEndFold(t : PokerTable, winner : Nat8) : PokerTable {
+    let w = Nat8.toNat(winner);
+    let stacks = pnat(t.stacks, w, t.stacks[w] + t.pot);
+    pokerFinish({ t with stacks = stacks; pot = 0; winner = ?winner })
+  };
+
+  private func pokerAfterAction(t : PokerTable, s : Nat) : PokerTable {
+    if (pokerInHandCount(t) <= 1) {
+      var w : ?Nat8 = null;
+      var i = 0;
+      while (i < t.maxPlayers) {
+        if (pokerInHand(t, i)) { w := ?Nat8.fromNat(i) };
+        i += 1;
+      };
+      switch (w) {
+        case (?win) { return pokerEndFold(t, win) };
+        case null { return t };
+      }
+    };
+    // Round complete when every seat that can act has acted and matched.
+    var complete = true;
+    var i = 0;
+    while (i < t.maxPlayers) {
+      if (pokerCanAct(t, i)) {
+        if (not t.acted[i] or t.committed[i] != t.currentBet) { complete := false };
+      };
+      i += 1;
+    };
+    if (complete) { return pokerEndStreet(t) };
+    switch (pokerNext(t, s, func(i) { pokerCanAct(t, i) })) {
+      case (?n) { { t with actingSeat = ?n } };
+      case null { pokerEndStreet(t) };
+    }
+  };
+
+  private func pokerStartBoard(t : PokerTable, phase : Text, need : Nat) : PokerTable {
+    let order = pokerRing(t, Nat8.toNat(t.button), func(i) { pokerInHand(t, i) });
+    { t with
+      phase = phase;
+      pickOrder = order;
+      picksDone = 0;
+      picksNeeded = need;
+      actingSeat = if (order.size() > 0) { ?order[0] } else { null };
+      currentBet = pokerMaxCommitted(t);
+      lastRaise = t.blindBaseBb;
+      acted = Array.tabulate<Bool>(t.maxPlayers, func(_) { false });
+      deadline = pokerNow() + POKER_TURN_NS;
+      offer = pokerMakeOffer(t.deck);
+    }
+  };
+
+  private func pokerEndStreet(t : PokerTable) : PokerTable {
+    if (pokerInHandCount(t) <= 1) {
+      var w : ?Nat8 = null;
+      var i = 0;
+      while (i < t.maxPlayers) { if (pokerInHand(t, i)) { w := ?Nat8.fromNat(i) }; i += 1 };
+      switch (w) { case (?win) { return pokerEndFold(t, win) }; case null { return t } };
+    };
+    switch (t.phase) {
+      case "preflop" { pokerStartBoard(t, "pickingFlop", 3) };
+      case "flop" { pokerStartBoard(t, "pickingTurn", 1) };
+      case "turn" { pokerStartBoard(t, "pickingRiver", 1) };
+      case "river" { pokerShowdown(t) };
+      case _ { t };
+    }
+  };
+
+  private func pokerApplyPick(t : PokerTable, seat : Nat8, offerId : Nat8) : PokerTable {
+    let idx = Nat8.toNat(offerId);
+    if (idx >= t.offer.size()) { return t };
+    let card = t.offer[idx].card;
+    let deck = premove(t.deck, card);
+    let offer = pokerMakeOffer(deck);
+    let picksDone = t.picksDone + 1;
+    var holes = t.holes;
+    var board = t.board;
+    var phase = t.phase;
+    var actingSeat : ?Nat8 = null;
+    var picksNeeded = t.picksNeeded;
+    let s = Nat8.toNat(seat);
+    if (t.phase == "pickingHole") {
+      holes := pcards(holes, s, pappend(holes[s], card));
+      if (picksDone >= t.picksNeeded) {
+        phase := "preflop";
+        picksNeeded := 0;
+        let sb = pokerNext(t, Nat8.toNat(t.button), func(i) { pokerActive(t, i) });
+        let bb = switch (sb) { case (?x) { pokerNext(t, Nat8.toNat(x), func(i) { pokerActive(t, i) }) }; case null { null } };
+        let nextActor = switch (bb) {
+          case (?b) {
+            if (pokerActiveCount(t) == 2) { sb } else { pokerNext(t, Nat8.toNat(b), func(i) { pokerCanAct(t, i) }) }
+          };
+          case null { null };
+        };
+        actingSeat := nextActor;
+      } else {
+        actingSeat := ?t.pickOrder[picksDone];
+      };
+    } else {
+      board := pappend(board, card);
+      if (picksDone >= t.picksNeeded) {
+        switch (t.phase) {
+          case "pickingFlop" {
+            if (pokerCanActCount(t) <= 1) {
+              return pokerStartBoard({ t with board = board; deck = deck; offer = offer }, "pickingTurn", 1);
+            };
+            phase := "flop";
+            picksNeeded := 0;
+          };
+          case "pickingTurn" {
+            if (pokerCanActCount(t) <= 1) {
+              return pokerStartBoard({ t with board = board; deck = deck; offer = offer }, "pickingRiver", 1);
+            };
+            phase := "turn";
+            picksNeeded := 0;
+          };
+          case "pickingRiver" {
+            if (pokerCanActCount(t) <= 1) {
+              return pokerShowdown({ t with board = board; deck = deck; offer = offer });
+            };
+            phase := "river";
+            picksNeeded := 0;
+          };
+          case _ {};
+        };
+        let nextActor = switch (pokerNext(t, Nat8.toNat(t.button), func(i) { pokerCanAct(t, i) })) {
+          case (?n) { ?n }; case null { null };
+        };
+        actingSeat := nextActor;
+      } else {
+        actingSeat := if (t.pickOrder.size() > 0) { ?t.pickOrder[picksDone % t.pickOrder.size()] } else { null };
+      };
+    };
+    var next : PokerTable = {
+      t with
+      holes = holes;
+      board = board;
+      deck = deck;
+      offer = offer;
+      phase = phase;
+      actingSeat = actingSeat;
+      picksDone = picksDone;
+      picksNeeded = picksNeeded;
+      deadline = pokerNow() + POKER_TURN_NS;
+      transcript = Array.append(t.transcript, ["pick " # Nat8.toText(seat) # " -> " # pokerCardCode(card)]);
+    };
+    if (phase == "preflop") {
+      var maxC = 0;
+      var i = 0;
+      while (i < t.maxPlayers) { if (t.committed[i] > maxC) { maxC := t.committed[i] }; i += 1 };
+      next := { next with currentBet = maxC; lastRaise = maxC; acted = Array.tabulate<Bool>(t.maxPlayers, func(_) { false }) };
+    };
+    if (phase == "flop" or phase == "turn" or phase == "river") {
+      next := { next with currentBet = pokerMaxCommitted(t); lastRaise = t.blindBaseBb; acted = Array.tabulate<Bool>(t.maxPlayers, func(_) { false }) };
+    };
+    next
+  };
+
+  private func pokerApplyBet(t : PokerTable, seat : Nat8, kind : Text, amount : Nat) : PokerTable {
+    let s = Nat8.toNat(seat);
+    if (not pokerCanAct(t, s)) { return t };
+    let toCall = if (t.currentBet > t.committed[s]) { t.currentBet - t.committed[s] } else { 0 };
+    if (kind == "fold") {
+      return pokerAfterAction({ t with
+        folded = pbool(t.folded, s, true);
+        transcript = Array.append(t.transcript, ["fold " # Nat8.toText(seat)]);
+      }, s);
+    } else if (kind == "check") {
+      if (toCall > 0) { return t };
+      return pokerAfterAction({ t with
+        acted = pbool(t.acted, s, true);
+        transcript = Array.append(t.transcript, ["check " # Nat8.toText(seat)]);
+      }, s);
+    } else if (kind == "call") {
+      let pay = pmin(toCall, t.stacks[s]);
+      let stacks = pnat(t.stacks, s, t.stacks[s] - pay);
+      let committed = pnat(t.committed, s, t.committed[s] + pay);
+      let total = pnat(t.totalCommitted, s, t.totalCommitted[s] + pay);
+      return pokerAfterAction({ t with
+        stacks = stacks;
+        committed = committed;
+        totalCommitted = total;
+        pot = t.pot + pay;
+        acted = pbool(t.acted, s, true);
+        allIn = pbool(t.allIn, s, stacks[s] == 0);
+        transcript = Array.append(t.transcript, ["call " # Nat.toText(pay) # " " # Nat8.toText(seat)]);
+      }, s);
+    } else {
+      var target = if (kind == "allin") { t.committed[s] + t.stacks[s] } else { amount };
+      let maxTo = t.committed[s] + t.stacks[s];
+      if (target < t.committed[s] + 1) { target := t.committed[s] + 1 };
+      if (target > maxTo) { target := maxTo };
+      let minTarget = if (t.currentBet == 0) { t.lastRaise } else { t.currentBet + t.lastRaise };
+      if (target < minTarget and target < maxTo) { target := minTarget };
+      if (target <= t.committed[s]) { return t };
+      let pay = target - t.committed[s];
+      let stacks = pnat(t.stacks, s, t.stacks[s] - pay);
+      let committed = pnat(t.committed, s, target);
+      let total = pnat(t.totalCommitted, s, t.totalCommitted[s] + pay);
+      let raise = target > t.currentBet;
+      let lastRaise = if (raise) { target - t.currentBet } else { t.lastRaise };
+      var acted = Array.tabulate<Bool>(t.maxPlayers, func(i) { if (pokerCanAct(t, i)) { t.acted[i] } else { false } });
+      if (raise) { acted := Array.tabulate<Bool>(t.maxPlayers, func(_) { false }) };
+      acted := pbool(acted, s, true);
+      return pokerAfterAction({ t with
+        stacks = stacks;
+        committed = committed;
+        totalCommitted = total;
+        pot = t.pot + pay;
+        currentBet = if (raise) { target } else { t.currentBet };
+        lastRaise = lastRaise;
+        acted = acted;
+        allIn = pbool(t.allIn, s, stacks[s] == 0);
+        transcript = Array.append(t.transcript, [kind # " " # Nat.toText(target) # " " # Nat8.toText(seat)]);
+      }, s);
+    }
+  };
+
   private func pokerBegin(t : PokerTable, seed : Blob) : PokerTable {
-    let button = Nat8.fromNat(t.handNo % 2);
-    let sb = Nat8.toNat(button);
-    let bb = if (sb == 0) { 1 } else { 0 };
-    let blindsNow = pokerCurrentBlinds(t);
-    let sbBase = blindsNow.0;
-    let bbBase = blindsNow.1;
-    let sbAmt = if (t.stacks[sb] < sbBase) { t.stacks[sb] } else { sbBase };
-    let bbAmt = if (t.stacks[bb] < bbBase) { t.stacks[bb] } else { bbBase };
+    let n = t.players.size();
+    if (n < 2) { return t };
+    let active = pokerActiveCount(t);
+    if (active < 2) { return pokerFinish(t) };
+    let button = Nat8.toNat(t.button);
+    let sbOpt = if (active == 2) {
+      if (pokerActive(t, button)) { ?Nat8.fromNat(button) } else { pokerNext(t, button, func(i) { pokerActive(t, i) }) }
+    } else { pokerNext(t, button, func(i) { pokerActive(t, i) }) };
+    let sb = switch (sbOpt) { case (?x) { Nat8.toNat(x) }; case null { 0 } };
+    let bbOpt = pokerNext(t, sb, func(i) { pokerActive(t, i) });
+    let bb = switch (bbOpt) { case (?x) { Nat8.toNat(x) }; case null { (sb + 1) % t.maxPlayers } };
+    let blinds = pokerCurrentBlinds(t);
+    let sbAmt = pmin(t.stacks[sb], blinds.0);
+    let bbAmt = pmin(t.stacks[bb], blinds.1);
     let stacks0 = pnat(t.stacks, sb, t.stacks[sb] - sbAmt);
     let stacks1 = pnat(stacks0, bb, stacks0[bb] - bbAmt);
-    let committed = [sbAmt, bbAmt];
-    let total = [sbAmt, bbAmt];
+    var committed = Array.tabulate<Nat>(t.maxPlayers, func(_) { 0 });
+    var total = Array.tabulate<Nat>(t.maxPlayers, func(_) { 0 });
+    committed := pnat(committed, sb, sbAmt);
+    committed := pnat(committed, bb, bbAmt);
+    total := pnat(total, sb, sbAmt);
+    total := pnat(total, bb, bbAmt);
+    let holeOrder = Array.append<Nat8>(
+      pokerRing(t, button, func(i) { pokerActive(t, i) }),
+      pokerRing(t, button, func(i) { pokerActive(t, i) }),
+    );
+    let preflopActor = if (active == 2) { ?Nat8.fromNat(sb) } else { pokerNext(t, bb, func(i) { pokerCanAct(t, i) }) };
     let deck = pokerShuffle(pokerDeck(), seed);
-    let offer = pokerMakeOffer(deck);
     {
       t with
       stacks = stacks1;
-      holes = [[], []];
+      holes = Array.tabulate<[PokerCard]>(t.maxPlayers, func(_) { [] });
       board = [];
       deck = deck;
-      offer = offer;
+      offer = pokerMakeOffer(deck);
       phase = "pickingHole";
-      actingSeat = ?Nat8.fromNat(bb);
-      button = button;
+      actingSeat = if (holeOrder.size() > 0) { ?holeOrder[0] } else { preflopActor };
+      button = Nat8.fromNat(button);
       handNo = t.handNo + 1;
       pot = sbAmt + bbAmt;
-      committed = [sbAmt, bbAmt];
-      totalCommitted = [sbAmt, bbAmt];
-      currentBet = bbAmt;
-      lastRaise = bbAmt;
-      acted = [false, false];
-      folded = [false, false];
-      allIn = [stacks1[0] == 0, stacks1[1] == 0];
+      committed = committed;
+      totalCommitted = total;
+      currentBet = pmax(sbAmt, bbAmt);
+      lastRaise = pmax(sbAmt, bbAmt);
+      acted = Array.tabulate<Bool>(t.maxPlayers, func(_) { false });
+      folded = Array.tabulate<Bool>(t.maxPlayers, func(i) { not pokerActive(t, i) });
+      allIn = Array.tabulate<Bool>(t.maxPlayers, func(i) { pokerActive(t, i) and stacks1[i] == 0 });
       deadline = pokerNow() + POKER_TURN_NS;
       status = 1;
       winner = null;
-      pickOrder = [Nat8.fromNat(bb), Nat8.fromNat(sb), Nat8.fromNat(bb), Nat8.fromNat(sb)];
+      pickOrder = holeOrder;
       picksDone = 0;
-      picksNeeded = 4;
+      picksNeeded = holeOrder.size();
       transcript = Array.append(t.transcript, ["hand " # Nat.toText(t.handNo + 1) # " start"]);
       seedReveal = "";
       blindStartedAt = if (t.blindStartedAt == 0) { pokerNow() } else { t.blindStartedAt };
     }
+  };
+
+  // Evaluator (same rules as the heads-up referee).
+  type PokerScore = [Nat];
+  private func pokerCompare(a : PokerScore, b : PokerScore) : Int {
+    var i = 0;
+    while (i < 6) {
+      let x = if (i < a.size()) { a[i] } else { 0 };
+      let y = if (i < b.size()) { b[i] } else { 0 };
+      if (x > y) { return 1 };
+      if (x < y) { return -1 };
+      i += 1;
+    };
+    0
+  };
+  private func pokerSortDesc(xs : [Nat]) : [Nat] {
+    let a = Array.thaw<Nat>(xs);
+    var i = 0;
+    while (i < a.size()) {
+      var j = i + 1;
+      while (j < a.size()) {
+        if (a[j] > a[i]) { let tmp = a[i]; a[i] := a[j]; a[j] := tmp };
+        j += 1;
+      };
+      i += 1;
+    };
+    Array.freeze<Nat>(a)
+  };
+  private func pokerEval5(cards : [PokerCard]) : PokerScore {
+    let ranks = pokerSortDesc(Array.map<PokerCard, Nat>(cards, func(c) { pokerRank(c) }));
+    var counts : [Nat] = Array.tabulate<Nat>(15, func(_) { 0 });
+    for (c in cards.vals()) { counts := pnat(counts, pokerRank(c), counts[pokerRank(c)] + 1) };
+    let flush = pokerSuit(cards[0]) == pokerSuit(cards[1]) and pokerSuit(cards[1]) == pokerSuit(cards[2]) and pokerSuit(cards[2]) == pokerSuit(cards[3]) and pokerSuit(cards[3]) == pokerSuit(cards[4]);
+    var unique : [Nat] = [];
+    for (r in ranks.vals()) { if (unique.size() == 0 or unique[unique.size() - 1] != r) { unique := Array.append<Nat>(unique, [r]) } };
+    var straightHigh = 0;
+    if (unique.size() == 5) {
+      if (unique[0] - unique[4] == 4) { straightHigh := unique[0] }
+      else if (unique[0] == 14 and unique[1] == 5 and unique[2] == 4 and unique[3] == 3 and unique[4] == 2) { straightHigh := 5 };
+    };
+    var quad = 0; var trips1 = 0; var trips2 = 0; var pair1 = 0; var pair2 = 0;
+    var r = 14;
+    while (r >= 2) {
+      let n = counts[r];
+      if (n == 4) { quad := r }
+      else if (n == 3) { if (trips1 == 0) { trips1 := r } else if (trips2 == 0) { trips2 := r } }
+      else if (n == 2) { if (pair1 == 0) { pair1 := r } else if (pair2 == 0) { pair2 := r } };
+      r -= 1;
+    };
+    if (flush and straightHigh > 0) { return [8, straightHigh, 0, 0, 0, 0] };
+    if (quad > 0) {
+      let kick = Array.filter<Nat>(ranks, func(x) { x != quad });
+      return [7, quad, kick[0], 0, 0, 0];
+    };
+    if (trips1 > 0 and (pair1 > 0 or pair2 > 0 or trips2 > 0)) {
+      let p = if (trips2 > 0) { trips2 } else if (pair1 > 0) { pair1 } else { pair2 };
+      return [6, trips1, p, 0, 0, 0];
+    };
+    if (flush) { return [5, ranks[0], ranks[1], ranks[2], ranks[3], ranks[4]] };
+    if (straightHigh > 0) { return [4, straightHigh, 0, 0, 0, 0] };
+    if (trips1 > 0) {
+      let kick = Array.filter<Nat>(ranks, func(x) { x != trips1 });
+      return [3, trips1, kick[0], kick[1], 0, 0];
+    };
+    if (pair1 > 0 and pair2 > 0) {
+      let kick = Array.filter<Nat>(ranks, func(x) { x != pair1 and x != pair2 });
+      return [2, pair1, pair2, kick[0], 0, 0];
+    };
+    if (pair1 > 0) {
+      let kick = Array.filter<Nat>(ranks, func(x) { x != pair1 });
+      return [1, pair1, kick[0], kick[1], kick[2], 0];
+    };
+    [0, ranks[0], ranks[1], ranks[2], ranks[3], ranks[4]]
+  };
+  private func pokerBest(cards : [PokerCard]) : PokerScore {
+    var best : PokerScore = [0, 0, 0, 0, 0, 0];
+    let n = cards.size();
+    var i = 0;
+    while (i < n) {
+      var j = i + 1;
+      while (j < n) {
+        var k = j + 1;
+        while (k < n) {
+          var l = k + 1;
+          while (l < n) {
+            var m = l + 1;
+            while (m < n) {
+              let five = [cards[i], cards[j], cards[k], cards[l], cards[m]];
+              let sc = pokerEval5(five);
+              if (pokerCompare(sc, best) > 0) { best := sc };
+              m += 1;
+            };
+            l += 1;
+          };
+          k += 1;
+        };
+        j += 1;
+      };
+      i += 1;
+    };
+    best
+  };
+
+  private func pokerShowdown(t : PokerTable) : PokerTable {
+    if (t.board.size() < 5) { return pokerFinish(t) };
+    var levels : [Nat] = [];
+    var i = 0;
+    while (i < t.maxPlayers) {
+      let c = t.totalCommitted[i];
+      if (pokerSeated(t, i) and c > 0) {
+        var exists = false;
+        for (x in levels.vals()) { if (x == c) { exists := true } };
+        if (not exists) { levels := Array.append<Nat>(levels, [c]) };
+      };
+      i += 1;
+    };
+    // sort ascending
+    levels := pokerSortDesc(levels);
+    levels := Array.tabulate<Nat>(levels.size(), func(j) { levels[levels.size() - 1 - j] });
+    var prev = 0;
+    var stacks = t.stacks;
+    var mainWinner : ?Nat8 = null;
+    var mainBest : PokerScore = [0, 0, 0, 0, 0, 0];
+    for (level in levels.vals()) {
+      var amount = 0;
+      var j = 0;
+      while (j < t.maxPlayers) {
+        let c = t.totalCommitted[j];
+        let hi = pmin(c, level);
+        let lo = pmin(c, prev);
+        if (hi > lo) { amount += hi - lo };
+        j += 1;
+      };
+      if (amount > 0) {
+        var best : PokerScore = [0, 0, 0, 0, 0, 0];
+        var winners : [Nat] = [];
+        var k = 0;
+        while (k < t.maxPlayers) {
+          if (pokerInHand(t, k) and t.totalCommitted[k] >= level) {
+            let hand = Array.append<PokerCard>(t.holes[k], t.board);
+            let score = pokerBest(hand);
+            let cmp = pokerCompare(score, best);
+            if (cmp > 0) { best := score; winners := [k] }
+            else if (cmp == 0) { winners := Array.append<Nat>(winners, [k]) };
+          };
+          k += 1;
+        };
+        if (winners.size() > 0) {
+          let share = amount / winners.size();
+          var rem = amount % winners.size();
+          for (w in winners.vals()) {
+            var add = share;
+            if (rem > 0) { add += 1; rem -= 1 };
+            stacks := pnat(stacks, w, stacks[w] + add);
+          };
+          if (mainWinner == null) {
+            mainWinner := ?Nat8.fromNat(winners[0]);
+            mainBest := best;
+          } else if (pokerCompare(best, mainBest) > 0) {
+            mainWinner := ?Nat8.fromNat(winners[0]);
+            mainBest := best;
+          };
+        };
+      };
+      prev := level;
+    };
+    let done = { t with stacks = stacks; pot = 0; winner = mainWinner; phase = "gameOver" };
+    pokerFinish(done)
+  };
+
+  // ---- public API ------------------------------------------------------------
+
+  public shared({ caller }) func createPokerTable(maxPlayers : Nat, entryFee : Nat) : async Text {
+    if (maxPlayers < 2 or maxPlayers > 9) { return "Error: maxPlayers must be 2–9" };
+    pokerTableCounter += 1;
+    let id = "poker-" # Nat.toText(Int.abs(Time.now())) # "-" # Nat.toText(pokerTableCounter);
+    if (entryFee > 0) {
+      let funded = await pokerDebitEntry(id, caller, entryFee);
+      if (not funded) { return "Error: buy-in debit failed — deposit ICP to your play subaccount first" };
+    };
+    let rb = await Random.blob();
+    let bytes = Blob.toArray(rb);
+    let intervalSec = 240 + (Nat8.toNat(bytes[0]) % 180);
+    let growth = 12_500 + (Nat8.toNat(bytes[1]) % 2_500);
+    let t : PokerTable = {
+      id = id;
+      creator = caller;
+      maxPlayers = maxPlayers;
+      entryFee = entryFee;
+      players = [caller];
+      funded = Array.tabulate<Bool>(maxPlayers, func(i) { i == 0 });
+      stacks = Array.tabulate<Nat>(maxPlayers, func(i) { if (i == 0) { POKER_START_STACK } else { 0 } });
+      holes = Array.tabulate<[PokerCard]>(maxPlayers, func(_) { [] });
+      board = [];
+      deck = [];
+      offer = [];
+      phase = "waiting";
+      actingSeat = (null : ?Nat8);
+      button = 0;
+      handNo = 0;
+      pot = 0;
+      committed = Array.tabulate<Nat>(maxPlayers, func(_) { 0 });
+      totalCommitted = Array.tabulate<Nat>(maxPlayers, func(_) { 0 });
+      currentBet = 0;
+      lastRaise = 0;
+      acted = Array.tabulate<Bool>(maxPlayers, func(_) { false });
+      folded = Array.tabulate<Bool>(maxPlayers, func(_) { true });
+      allIn = Array.tabulate<Bool>(maxPlayers, func(_) { false });
+      deadline = (0 : Nat64);
+      status = 0;
+      winner = (null : ?Nat8);
+      pickOrder = [];
+      picksDone = 0;
+      picksNeeded = 0;
+      transcript = [];
+      seedReveal = "";
+      blindBaseSb = POKER_SB;
+      blindBaseBb = POKER_BB;
+      blindIntervalNs = Nat64.fromNat(intervalSec) * 1_000_000_000;
+      blindGrowthBps = growth;
+      blindStartedAt = 0;
+    };
+    pokerPut(t);
+    id
   };
 
   private func pokerDebitEntry(id : Text, who : Principal, amount : Nat) : async Bool {
@@ -11794,10 +12076,7 @@ persistent actor Gamerholic {
     let userSub = subaccountForPrincipal(who);
     let tableSub = subaccountForChallenge(id);
     let fee : Nat = 10_000;
-    let balance = await ledger.icrc1_balance_of({
-      owner = Principal.fromActor(Gamerholic);
-      subaccount = ?userSub;
-    });
+    let balance = await ledger.icrc1_balance_of({ owner = Principal.fromActor(Gamerholic); subaccount = ?userSub });
     if (balance < amount + fee) { return false };
     let result = await ledger.icrc1_transfer({
       from_subaccount = ?userSub;
@@ -11810,71 +12089,31 @@ persistent actor Gamerholic {
     switch (result) { case (#Ok(_)) { true }; case (#Err(_)) { false } }
   };
 
-  public shared({ caller }) func createPokerTable(entryFee : Nat) : async Text {
-    pokerTableCounter += 1;
-    let id = "poker-" # Nat.toText(Int.abs(Time.now())) # "-" # Nat.toText(pokerTableCounter);
-    if (entryFee > 0) {
-      let funded = await pokerDebitEntry(id, caller, entryFee);
-      if (not funded) { return "Error: buy-in debit failed — deposit ICP to your play subaccount first" };
-    };
-    // Random blind clock: 4–7 minutes, 25–50% growth per level.
-    let rb = await Random.blob();
-    let bytes = Blob.toArray(rb);
-    let intervalSec = 240 + (Nat8.toNat(bytes[0]) % 180);
-    let growth = 12_500 + (Nat8.toNat(bytes[1]) % 2_500);
-    let t : PokerTable = {
-      id = id;
-      creator = caller;
-      players = [caller];
-      stacks = [0, 0];
-      holes = [[], []];
-      board = [];
-      deck = [];
-      offer = [];
-      phase = "waiting";
-      actingSeat = null;
-      button = 0;
-      handNo = 0;
-      pot = 0;
-      committed = [0, 0];
-      totalCommitted = [0, 0];
-      currentBet = 0;
-      lastRaise = 0;
-      acted = [false, false];
-      folded = [false, false];
-      allIn = [false, false];
-      deadline = 0;
-      status = 0;
-      winner = null;
-      pickOrder = [];
-      picksDone = 0;
-      picksNeeded = 0;
-      transcript = [];
-      seedReveal = "";
-      entryFee = entryFee;
-      funded = [true, false];
-      blindBaseSb = POKER_SB;
-      blindBaseBb = POKER_BB;
-      blindIntervalNs = Nat64.fromNat(intervalSec) * 1_000_000_000;
-      blindGrowthBps = growth;
-      blindStartedAt = 0;
-    };
-    pokerPut(t);
-    id
-  };
-
   public shared({ caller }) func joinPokerTable(id : PokerTableId) : async Bool {
     switch (pokerGet(id)) {
       case null { false };
       case (?t) {
-        if (t.status != 0 or t.players.size() != 1) { return false };
-        if (Principal.equal(t.players[0], caller)) { return false };
+        if (t.status != 0) { return false };
+        if (t.players.size() >= t.maxPlayers) { return false };
+        var already = false;
+        for (p in t.players.vals()) { if (Principal.equal(p, caller)) { already := true } };
+        if (already) { return false };
         if (t.entryFee > 0) {
           let funded = await pokerDebitEntry(id, caller, t.entryFee);
           if (not funded) { return false };
         };
+        let seat = t.players.size();
         let players = Array.append<Principal>(t.players, [caller]);
-        pokerPut({ t with players = players; stacks = [POKER_START_STACK, POKER_START_STACK]; status = 1; phase = "ready"; funded = [true, true] });
+        let stacks = pnat(t.stacks, seat, POKER_START_STACK);
+        let funded = pbool(t.funded, seat, true);
+        let full = players.size() == t.maxPlayers;
+        pokerPut({ t with
+          players = players;
+          stacks = stacks;
+          funded = funded;
+          status = if (full) { 1 } else { 0 };
+          phase = if (full) { "ready" } else { "waiting" };
+        });
         true
       }
     }
@@ -11884,16 +12123,26 @@ persistent actor Gamerholic {
     switch (pokerGet(id)) {
       case null { false };
       case (?t) {
-        if (t.players.size() != 2) { return false };
-        if (not (t.funded[0] and t.funded[1])) { return false };
-        if (pokerPlayerSeat(t, caller) == null) { return false };
-        if (t.stacks[0] == 0 or t.stacks[1] == 0) { return false };
+        if (t.players.size() != t.maxPlayers) { return false };
+        var allFunded = true;
+        var fi = 0;
+        while (fi < t.maxPlayers) { if (not t.funded[fi]) { allFunded := false }; fi += 1 };
+        if (not allFunded) { return false };
+        if (pokerActiveCount(t) < 2) { return false };
         if (t.phase != "ready" and t.phase != "gameOver") { return false };
+        let button = if (t.handNo == 0) { 0 } else {
+          switch (pokerNext(t, Nat8.toNat(t.button), func(i) { pokerActive(t, i) })) {
+            case (?n) { Nat8.toNat(n) }; case null { 0 };
+          }
+        };
         let b1 = await Random.blob();
         let b2 = await Random.blob();
         let b3 = await Random.blob();
-        let seed = Blob.fromArray(Array.append<Nat8>(Array.append<Nat8>(Blob.toArray(b1), Blob.toArray(b2)), Blob.toArray(b3)));
-        let next = pokerBegin(t, seed);
+        let seed = Blob.fromArray(Array.append<Nat8>(
+          Array.append<Nat8>(Blob.toArray(b1), Blob.toArray(b2)),
+          Blob.toArray(b3),
+        ));
+        let next = pokerBegin({ t with button = Nat8.fromNat(button) }, seed);
         pokerPut(next);
         true
       }
@@ -11914,8 +12163,7 @@ persistent actor Gamerholic {
                 if (a != s) { return false };
                 if (t.deadline != 0 and pokerNow() > t.deadline) { return false };
                 if (t.phase != "pickingHole" and t.phase != "pickingFlop" and t.phase != "pickingTurn" and t.phase != "pickingRiver") { return false };
-                let next = pokerApplyPick(t, s, offerId);
-                pokerPut(next);
+                pokerPut(pokerApplyPick(t, s, offerId));
                 true
               }
             }
@@ -11939,8 +12187,7 @@ persistent actor Gamerholic {
                 if (a != s) { return false };
                 if (t.deadline != 0 and pokerNow() > t.deadline) { return false };
                 if (t.phase != "preflop" and t.phase != "flop" and t.phase != "turn" and t.phase != "river") { return false };
-                let next = pokerApplyBet(t, s, kind, amount);
-                pokerPut(next);
+                pokerPut(pokerApplyBet(t, s, kind, amount));
                 true
               }
             }
@@ -11971,20 +12218,58 @@ persistent actor Gamerholic {
     }
   };
 
+  public query func getPokerTableSummary(id : PokerTableId) : async ?{
+    id : Text; players : [Principal]; stacks : [Nat]; phase : Text; status : Nat; winner : ?Nat8; handNo : Nat; entryFee : Nat; maxPlayers : Nat; smallBlind : Nat; bigBlind : Nat; blindLevel : Nat64; nextBlindInMs : Nat64
+  } {
+    switch (pokerGet(id)) {
+      case null { null };
+      case (?t) {
+        let b = pokerCurrentBlinds(t);
+        ?{ id = t.id; players = t.players; stacks = t.stacks; phase = t.phase; status = t.status; winner = t.winner; handNo = t.handNo; entryFee = t.entryFee; maxPlayers = t.maxPlayers; smallBlind = b.0; bigBlind = b.1; blindLevel = pokerBlindLevel(t); nextBlindInMs = if (t.blindStartedAt == 0) { 0 } else { (t.blindIntervalNs - ((pokerNow() - t.blindStartedAt) % t.blindIntervalNs)) / 1_000_000 } }
+      }
+    }
+  };
+
+  public query({ caller }) func getPokerTableView(id : PokerTableId) : async ?{
+    id : Text; seat : Nat8; players : [Principal]; stacks : [Nat]; maxPlayers : Nat;
+    pot : Nat; board : [PokerCard]; holes : [PokerCard];
+    offer : [{ offerId : Nat8; puzzle : Text }];
+    phase : Text; actingSeat : ?Nat8; deadline : Nat64; currentBet : Nat;
+    committed : [Nat]; folded : [Bool]; winner : ?Nat8; handNo : Nat; status : Nat;
+    reveal : [[PokerCard]]; entryFee : Nat; smallBlind : Nat; bigBlind : Nat; blindLevel : Nat64; nextBlindInMs : Nat64;
+  } {
+    switch (pokerGet(id)) {
+      case null { null };
+      case (?t) {
+        switch (pokerPlayerSeat(t, caller)) {
+          case null { null };
+          case (?seat) {
+            let s = Nat8.toNat(seat);
+            let reveal = if (t.phase == "gameOver") { t.holes } else { [] };
+            ?{
+              id = t.id; seat = seat; players = t.players; stacks = t.stacks; maxPlayers = t.maxPlayers;
+              pot = t.pot; board = t.board; holes = t.holes[s];
+              offer = Array.map<PokerOffer, { offerId : Nat8; puzzle : Text }>(t.offer, func(o) { { offerId = o.offerId; puzzle = o.puzzle } });
+              phase = t.phase; actingSeat = t.actingSeat; deadline = t.deadline; currentBet = t.currentBet;
+              committed = t.committed; folded = t.folded; winner = t.winner; handNo = t.handNo; status = t.status;
+              reveal = reveal; entryFee = t.entryFee;
+              smallBlind = pokerCurrentBlinds(t).0; bigBlind = pokerCurrentBlinds(t).1;
+              blindLevel = pokerBlindLevel(t);
+              nextBlindInMs = if (t.blindStartedAt == 0) { 0 } else { (t.blindIntervalNs - ((pokerNow() - t.blindStartedAt) % t.blindIntervalNs)) / 1_000_000 };
+            }
+          }
+        }
+      }
+    }
+  };
+
   public shared({ caller }) func reportPokerIssue(tableId : Text, note : Text) : async Bool {
-    switch (pokerGet(tableId)) {
-      case null { return false };
-      case (?_) {};
-    };
+    switch (pokerGet(tableId)) { case null { return false }; case (?_) {} };
     if (note.size() == 0 or note.size() > 500) { return false };
     pokerIssueCounter += 1;
     let issue : PokerIssue = {
       id = "pissue-" # Nat.toText(Int.abs(Time.now())) # "-" # Nat.toText(pokerIssueCounter);
-      tableId = tableId;
-      reporter = caller;
-      at = pokerNow();
-      note = note;
-      resolved = false;
+      tableId = tableId; reporter = caller; at = pokerNow(); note = note; resolved = false;
     };
     pokerIssues := Array.append(pokerIssues, [issue]);
     if (pokerIssues.size() > 2000) {
@@ -12007,120 +12292,26 @@ persistent actor Gamerholic {
     found
   };
 
-  public query func getPokerTableSummary(id : PokerTableId) : async ?{
-    id : Text; players : [Principal]; stacks : [Nat]; phase : Text; status : Nat; winner : ?Nat8; handNo : Nat; entryFee : Nat; smallBlind : Nat; bigBlind : Nat; blindLevel : Nat64; nextBlindInMs : Nat64
-  } {
-    switch (pokerGet(id)) {
-      case null { null };
-      case (?t) {
-        let b = pokerCurrentBlinds(t);
-        ?{ id = t.id; players = t.players; stacks = t.stacks; phase = t.phase; status = t.status; winner = t.winner; handNo = t.handNo; entryFee = t.entryFee; smallBlind = b.0; bigBlind = b.1; blindLevel = pokerBlindLevel(t); nextBlindInMs = if (t.blindStartedAt == 0) { 0 } else { (t.blindIntervalNs - ((pokerNow() - t.blindStartedAt) % t.blindIntervalNs)) / 1_000_000 } }
-      }
-    }
-  };
-
-  public query({ caller }) func getPokerTableView(id : PokerTableId) : async ?{
-    id : Text;
-    seat : Nat8;
-    players : [Principal];
-    stacks : [Nat];
-    pot : Nat;
-    board : [PokerCard];
-    holes : [PokerCard];
-    offer : [{ offerId : Nat8; puzzle : Text }];
-    phase : Text;
-    actingSeat : ?Nat8;
-    deadline : Nat64;
-    currentBet : Nat;
-    committed : [Nat];
-    folded : [Bool];
-    winner : ?Nat8;
-    handNo : Nat;
-    status : Nat;
-    reveal : [[PokerCard]];
-    entryFee : Nat;
-    smallBlind : Nat;
-    bigBlind : Nat;
-    blindLevel : Nat64;
-    nextBlindInMs : Nat64;
-  } {
-    switch (pokerGet(id)) {
-      case null { null };
-      case (?t) {
-        switch (pokerPlayerSeat(t, caller)) {
-          case null { null };
-          case (?seat) {
-            let s = Nat8.toNat(seat);
-            let reveal = if (t.phase == "gameOver") { t.holes } else { [] };
-            ?{
-              id = t.id;
-              seat = seat;
-              players = t.players;
-              stacks = t.stacks;
-              pot = t.pot;
-              board = t.board;
-              holes = t.holes[s];
-              offer = Array.map<PokerOffer, { offerId : Nat8; puzzle : Text }>(t.offer, func(o) { { offerId = o.offerId; puzzle = o.puzzle } });
-              phase = t.phase;
-              actingSeat = t.actingSeat;
-              deadline = t.deadline;
-              currentBet = t.currentBet;
-              committed = t.committed;
-              folded = t.folded;
-              winner = t.winner;
-              handNo = t.handNo;
-              status = t.status;
-              reveal = reveal;
-              entryFee = t.entryFee;
-              smallBlind = pokerCurrentBlinds(t).0;
-              bigBlind = pokerCurrentBlinds(t).1;
-              blindLevel = pokerBlindLevel(t);
-              nextBlindInMs = if (t.blindStartedAt == 0) { 0 } else { (t.blindIntervalNs - ((pokerNow() - t.blindStartedAt) % t.blindIntervalNs)) / 1_000_000 };
-            }
-          }
-        }
-      }
-    }
-  };
-
-  /// Match payout. The table is a sit-and-go: the 3 ICP buy-ins sit in escrow
-  /// until one player owns all the chips, then the winner claims once.
-  public shared({ caller }) func claimPokerTablePrize(id : PokerTableId) : async {
-    ok : Bool; err : Text
-  } {
+  public shared({ caller }) func claimPokerTablePrize(id : PokerTableId) : async { ok : Bool; err : Text } {
     let key = "poker:" # id;
     if (isPayoutDone(key)) { return { ok = false; err = "Already paid out" } };
     switch (pokerGet(id)) {
       case null { { ok = false; err = "Table not found" } };
       case (?t) {
         if (t.status != 2) { return { ok = false; err = "Match is not over" } };
-        let winnerSeat = if (t.stacks[0] > 0) { 0 } else { 1 };
+        var winnerSeat = 0;
+        var i = 0;
+        while (i < t.maxPlayers) { if (pokerActive(t, i)) { winnerSeat := i }; i += 1 };
         let winner = t.players[winnerSeat];
         if (not Principal.equal(caller, winner) and not isAdminCaller(caller)) {
           return { ok = false; err = "Unauthorized — only the match winner may claim" };
         };
-        if (t.entryFee == 0) {
-          markPayoutDone(key);
-          return { ok = true; err = "" };
-        };
+        if (t.entryFee == 0) { markPayoutDone(key); return { ok = true; err = "" } };
         let tableSub = subaccountForChallenge(id);
         let ledger = icrc1LedgerActor();
-        let balance = await ledger.icrc1_balance_of({
-          owner = Principal.fromActor(Gamerholic);
-          subaccount = ?tableSub;
-        });
-        if (balance <= 50_000) {
-          return { ok = false; err = "Insufficient table escrow" };
-        };
-        let r = await distributeEscrowNative(
-          tableSub,
-          key,
-          balance,
-          winner,
-          null,
-          null,
-          headsUpPlatformFeeBps,
-        );
+        let balance = await ledger.icrc1_balance_of({ owner = Principal.fromActor(Gamerholic); subaccount = ?tableSub });
+        if (balance <= 50_000) { return { ok = false; err = "Insufficient table escrow" } };
+        let r = await distributeEscrowNative(tableSub, key, balance, winner, null, null, headsUpPlatformFeeBps);
         if (r.ok) { markPayoutDone(key) };
         { ok = r.ok; err = r.err }
       }
@@ -12133,18 +12324,19 @@ persistent actor Gamerholic {
     switch (pokerGet(id)) {
       case null { false };
       case (?t) {
-        if (t.players.size() != 1 or not Principal.equal(t.players[0], caller)) { return false };
+        if (not Principal.equal(t.creator, caller)) { return false };
         if (t.status != 0 or t.handNo != 0) { return false };
         if (t.entryFee > 0) {
           let tableSub = subaccountForChallenge(id);
           let ledger = icrc1LedgerActor();
-          let balance = await ledger.icrc1_balance_of({
-            owner = Principal.fromActor(Gamerholic);
-            subaccount = ?tableSub;
-          });
-          if (balance > 10_000) {
-            let ok = await payUserPlaySub(tableSub, caller, balance, "Poker table refund");
-            if (not ok) { return false };
+          let balance = await ledger.icrc1_balance_of({ owner = Principal.fromActor(Gamerholic); subaccount = ?tableSub });
+          let per = t.entryFee;
+          var i = 0;
+          while (i < t.players.size()) {
+            if (t.funded[i]) {
+              ignore await payUserPlaySub(tableSub, t.players[i], per, "Poker table refund");
+            };
+            i += 1;
           };
         };
         markPayoutDone(key);
@@ -12152,121 +12344,6 @@ persistent actor Gamerholic {
         true
       }
     }
-  };
-
-  // --- evaluator -------------------------------------------------------------
-
-  type PokerScore = [Nat];
-
-  private func pokerCompare(a : PokerScore, b : PokerScore) : Int {
-    var i = 0;
-    while (i < 6) {
-      let x = if (i < a.size()) { a[i] } else { 0 };
-      let y = if (i < b.size()) { b[i] } else { 0 };
-      if (x > y) { return 1 };
-      if (x < y) { return -1 };
-      i += 1;
-    };
-    0
-  };
-
-  private func pokerSortDesc(xs : [Nat]) : [Nat] {
-    let a = Array.thaw<Nat>(xs);
-    var i = 0;
-    while (i < a.size()) {
-      var j = i + 1;
-      while (j < a.size()) {
-        if (a[j] > a[i]) {
-          let tmp = a[i]; a[i] := a[j]; a[j] := tmp;
-        };
-        j += 1;
-      };
-      i += 1;
-    };
-    Array.freeze<Nat>(a)
-  };
-
-  private func pokerEval5(cards : [PokerCard]) : PokerScore {
-    let ranks = pokerSortDesc(Array.map<PokerCard, Nat>(cards, func(c) { pokerRank(c) }));
-    var counts : [Nat] = Array.tabulate<Nat>(15, func(_) { 0 });
-    for (c in cards.vals()) { counts := pnat(counts, pokerRank(c), counts[pokerRank(c)] + 1) };
-    let flush = pokerSuit(cards[0]) == pokerSuit(cards[1]) and pokerSuit(cards[1]) == pokerSuit(cards[2]) and pokerSuit(cards[2]) == pokerSuit(cards[3]) and pokerSuit(cards[3]) == pokerSuit(cards[4]);
-    // Straight: unique ranks, including A-5.
-    var unique : [Nat] = [];
-    for (r in ranks.vals()) { if (unique.size() == 0 or unique[unique.size() - 1] != r) { unique := Array.append<Nat>(unique, [r]) } };
-    var straightHigh = 0;
-    if (unique.size() == 5) {
-      if (unique[0] - unique[4] == 4) { straightHigh := unique[0] }
-      else if (unique[0] == 14 and unique[1] == 5 and unique[2] == 4 and unique[3] == 3 and unique[4] == 2) { straightHigh := 5 };
-    };
-    // Group ranks by count.
-    var quad = 0; var trips1 = 0; var trips2 = 0; var pair1 = 0; var pair2 = 0;
-    var r = 14;
-    while (r >= 2) {
-      let n = counts[r];
-      if (n == 4) { quad := r }
-      else if (n == 3) {
-        if (trips1 == 0) { trips1 := r } else if (trips2 == 0) { trips2 := r };
-      }
-      else if (n == 2) {
-        if (pair1 == 0) { pair1 := r } else if (pair2 == 0) { pair2 := r };
-      };
-      r -= 1;
-    };
-    if (flush and straightHigh > 0) { return [8, straightHigh, 0, 0, 0, 0] };
-    if (quad > 0) {
-      let kick = Array.filter<Nat>(ranks, func(x) { x != quad });
-      return [7, quad, kick[0], 0, 0, 0];
-    };
-    if (trips1 > 0 and (pair1 > 0 or pair2 > 0 or trips2 > 0)) {
-      // Two trips is a full house: the higher trip plus the lower trip as the pair.
-      let p = if (trips2 > 0) { trips2 } else if (pair1 > 0) { pair1 } else { pair2 };
-      return [6, trips1, p, 0, 0, 0];
-    };
-    if (flush) { return [5, ranks[0], ranks[1], ranks[2], ranks[3], ranks[4]] };
-    if (straightHigh > 0) { return [4, straightHigh, 0, 0, 0, 0] };
-    if (trips1 > 0) {
-      let kick = Array.filter<Nat>(ranks, func(x) { x != trips1 });
-      return [3, trips1, kick[0], kick[1], 0, 0];
-    };
-    if (pair1 > 0 and pair2 > 0) {
-      let kick = Array.filter<Nat>(ranks, func(x) { x != pair1 and x != pair2 });
-      return [2, pair1, pair2, kick[0], 0, 0];
-    };
-    if (pair1 > 0) {
-      let kick = Array.filter<Nat>(ranks, func(x) { x != pair1 });
-      return [1, pair1, kick[0], kick[1], kick[2], 0];
-    };
-    [0, ranks[0], ranks[1], ranks[2], ranks[3], ranks[4]]
-  };
-
-  private func pokerBest(cards : [PokerCard]) : PokerScore {
-    var best : PokerScore = [0, 0, 0, 0, 0, 0];
-    let n = cards.size();
-    var i = 0;
-    while (i < n) {
-      var j = i + 1;
-      while (j < n) {
-        var k = j + 1;
-        while (k < n) {
-          var l = k + 1;
-          while (l < n) {
-            var m = l + 1;
-            while (m < n) {
-              let five = [cards[i], cards[j], cards[k], cards[l], cards[m]];
-              let s = pokerEval5(five);
-              if (pokerCompare(s, best) > 0) { best := s };
-              m += 1;
-            };
-            l += 1;
-          };
-          k += 1;
-        };
-        j += 1;
-      };
-      i += 1;
-    };
-    best
   };
 
 }

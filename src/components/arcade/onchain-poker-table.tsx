@@ -106,6 +106,7 @@ export default function OnchainPokerTable() {
   const [busy, setBusy] = useState(false);
   const [amount, setAmount] = useState("100");
   const [buyIn, setBuyIn] = useState("3");
+  const [maxSeats, setMaxSeats] = useState("2");
   const [issueNote, setIssueNote] = useState("");
   const [issueMsg, setIssueMsg] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -158,7 +159,7 @@ export default function OnchainPokerTable() {
 
   const create = () =>
     act(async () => {
-      const id = await createPokerTable(Number(buyIn) || 0, identity);
+      const id = await createPokerTable(Number(maxSeats) || 2, Number(buyIn) || 0, identity);
       setTableId(id);
       window.history.replaceState(null, "", `?table=${encodeURIComponent(id)}`);
     }, "Could not create a table.");
@@ -212,13 +213,13 @@ export default function OnchainPokerTable() {
   const canStart = view
     ? view.status === 1 &&
       (view.phase === "ready" || view.phase === "gameOver") &&
-      view.players.length === 2 &&
-      view.stacks.every((s) => s > 0)
+      view.players.length === view.maxPlayers &&
+      view.stacks.filter((s) => s > 0).length > 1
     : summary?.status === 1 &&
       (summary.phase === "ready" || summary.phase === "gameOver") &&
-      summary.players.length === 2 &&
-      summary.stacks.every((s) => s > 0);
-  const canJoin = !view && summary?.status === 0 && summary.players.length < 2;
+      summary.players.length === summary.maxPlayers &&
+      summary.stacks.filter((s) => s > 0).length > 1;
+  const canJoin = !view && summary?.status === 0 && summary.players.length < summary.maxPlayers;
 
   const seats = useMemo(() => {
     if (view) {
@@ -253,9 +254,9 @@ export default function OnchainPokerTable() {
               </Badge>
             </HStack>
             <Text fontSize="sm" color="fg.muted" maxW="70ch">
-              Heads-up, canister-dealt. The deck, offers, turn clock, bet rules and
-              showdown live in the canister. Your hole cards and the opponent’s are
-              never both in the same view.
+              2–9 seats, canister-dealt. The deck, offers, action order, side pots,
+              turn clock, bet rules and showdown live in the canister. Your hole
+              cards and every opponent’s are never both in the same view.
             </Text>
           </Box>
           <HStack gap="2">
@@ -287,11 +288,21 @@ export default function OnchainPokerTable() {
             <VStack align="stretch" gap="3">
               <Text fontWeight="bold">Open a table</Text>
               <Text fontSize="sm" color="fg.muted">
-                3 ICP buy-in each (6 ICP pot) · 5,000 chips each · heads-up,
-                sit-and-go. The match ends when one player owns all 10,000 chips;
-                the winner claims the pot once.
+                Buy-in per player · 10,000 chips each · 2–9 seat sit-and-go.
+                The match ends when one player owns all the chips; the winner
+                claims the pot once.
               </Text>
               <HStack wrap="wrap" gap="2">
+                <Input
+                  maxW="90px"
+                  value={maxSeats}
+                  onChange={(e) => setMaxSeats(e.target.value)}
+                  inputMode="numeric"
+                  aria-label="Max players (2-9)"
+                />
+                <Text fontSize="sm" color="fg.muted" alignSelf="center">
+                  seats
+                </Text>
                 <Input
                   maxW="110px"
                   value={buyIn}
@@ -300,7 +311,7 @@ export default function OnchainPokerTable() {
                   aria-label="Buy-in ICP per player"
                 />
                 <Text fontSize="sm" color="fg.muted" alignSelf="center">
-                  ICP each · {(Number(buyIn) || 0) * 2} ICP pot
+                  ICP each · {((Number(buyIn) || 0) * (Number(maxSeats) || 2)).toFixed(2)} ICP pot
                 </Text>
                 <GhButton variant="prize" onClick={() => void create()} disabled={!isLoggedIn || busy}>
                   Create table
@@ -348,7 +359,7 @@ export default function OnchainPokerTable() {
                         Hand {view.handNo} · pot {view.pot} chips
                       </Badge>
                       <Badge variant="subtle">
-                        {Number(view.entryFee) / 1e8} ICP each
+                        {Number(view.entryFee) / 1e8} ICP each · {view.players.length}/{view.maxPlayers} seats
                       </Badge>
                       <Badge variant="subtle">
                         Blinds {view.smallBlind}/{view.bigBlind} · L{view.blindLevel + 1}
@@ -385,7 +396,7 @@ export default function OnchainPokerTable() {
                   ) : null}
                   {view && view.status === 2 && view.entryFee > 0 && view.stacks[view.seat] > 0 ? (
                     <GhButton variant="prize" size="sm" onClick={() => void claimPrize()} disabled={busy}>
-                      Claim {((view.entryFee * 2) / 1e8).toFixed(2)} ICP pot
+                      Claim {((view.entryFee * view.players.length) / 1e8).toFixed(2)} ICP pot
                     </GhButton>
                   ) : null}
                 </HStack>
