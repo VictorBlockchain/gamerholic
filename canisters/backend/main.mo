@@ -2237,6 +2237,33 @@ persistent actor Gamerholic {
     false
   };
 
+  /// Recorded tournament finishing order: (tournament id, [(principal, bps)]).
+  /// The payout reads this instead of trusting a caller-supplied list after the fact.
+  /// Auto-stable like nativePayoutDoneList, so it survives upgrades.
+  var tournamentOrderList : [(Text, [(Principal, Nat)])] = [];
+
+  private func tournamentOrderGet(id : Text) : [(Principal, Nat)] {
+    for ((k, v) in tournamentOrderList.vals()) {
+      if (k == id) { return v };
+    };
+    [];
+  };
+
+  private func tournamentOrderPut(id : Text, order : [(Principal, Nat)]) {
+    var out : [(Text, [(Principal, Nat)])] = [];
+    var found = false;
+    for ((k, v) in tournamentOrderList.vals()) {
+      if (k == id) {
+        found := true;
+        out := Array.append(out, [(id, order)]);
+      } else {
+        out := Array.append(out, [(k, v)]);
+      };
+    };
+    if (not found) { out := Array.append(out, [(id, order)]) };
+    tournamentOrderList := out;
+  };
+
   private func markPayoutDone(key : Text) {
     var found = false;
     for ((k, _) in nativePayoutDoneList.vals()) {
@@ -2367,7 +2394,15 @@ persistent actor Gamerholic {
   private func splitBps(hasHost : Bool, hasMod : Bool, platformBps : Nat) : {
     winner : Nat; host : Nat; mod : Nat; platform : Nat; vault : Nat
   } {
-    let hostB = if (hasHost) { 500 } else { 0 };
+    splitBpsWithHost(if (hasHost) { 500 } else { 0 }, hasMod, platformBps)
+  };
+
+  /// Same split with an explicit host cut, used by tournaments so `hostFeeBps`
+  /// is honoured instead of a hard-coded 5%.
+  private func splitBpsWithHost(hostBps : Nat, hasMod : Bool, platformBps : Nat) : {
+    winner : Nat; host : Nat; mod : Nat; platform : Nat; vault : Nat
+  } {
+    let hostB = if (hostBps > 1000) { 1000 } else { hostBps };
     let modB = if (hasMod) { 200 } else { 0 };
     let vaultB : Nat = 100;
     let capPlatform = if (platformBps > 2000) { 2000 } else { platformBps };
@@ -2549,19 +2584,72 @@ persistent actor Gamerholic {
           subaccount = ?challengeSub;
         });
 
+        // A moderator cut can only be assigned by an admin.
+        let modPayee = if (isAdminCaller(caller)) { moderatorPrincipal } else { null };
         let r = await distributeEscrowNative(
           challengeSub,
           challengeId,
           balance,
           winnerPrincipal,
           null, // no host on pure 1v1
-          moderatorPrincipal,
+          modPayee,
           headsUpPlatformFeeBps,
         );
         if (r.ok) { markPayoutDone(key) };
         { ok = r.ok; err = r.err; amount = r.amounts.winner; amounts = r.amounts }
       };
     }
+  };
+
+  /// Host/admin records the finishing order once, before the payout. The
+  /// distribution then ignores any caller-supplied list that disagrees with it.
+  public shared({ caller }) func recordTournamentFinishingOrder(
+    tournamentId : TournamentId,
+    winners : [(Principal, Nat)],
+  ) : async { ok : Bool; err : Text } {
+    if (isPayoutDone("tourney:" # tournamentId)) {
+      return { ok = false; err = "Already paid out" };
+    };
+    switch (tournaments.get(tournamentId)) {
+      case null { return { ok = false; err = "Tournament not found" } };
+      case (?t) {
+        if (t.status != 2 and t.status != 3) {
+          return { ok = false; err = "Tournament is not live or complete" };
+        };
+        let hostOpt = tourCreatorGet(tournamentId);
+        let isHost = switch (hostOpt) {
+          case (?hp) { Principal.equal(hp, caller) };
+          case null { Principal.toText(caller) == t.creator };
+        };
+        if (not isAdminCaller(caller) and not isHost) {
+          return { ok = false; err = "Unauthorized — only the host or admin may record the order" };
+        };
+        if (winners.size() == 0) {
+          return { ok = false; err = "No winners specified" };
+        };
+        var totalBps : Nat = 0;
+        for ((wp, pctBps) in winners.vals()) {
+          if (pctBps == 0) { return { ok = false; err = "Winner split must be positive" } };
+          if (pctBps > 10000) { return { ok = false; err = "Winner split exceeds 100%" } };
+          totalBps += pctBps;
+          if (not isAdminCaller(caller)) {
+            let joined = hasJoined(tournamentId, wp) or hasPrincipalIn("tour:" # tournamentId, wp);
+            if (not joined) {
+              return { ok = false; err = "Winner is not a tournament participant" };
+            };
+          };
+        };
+        if (totalBps != 10000) {
+          return { ok = false; err = "Winner splits must total 100%" };
+        };
+        tournamentOrderPut(tournamentId, winners);
+        { ok = true; err = "" }
+      }
+    }
+  };
+
+  public query func getTournamentFinishingOrder(id : TournamentId) : async [(Principal, Nat)] {
+    tournamentOrderGet(id)
   };
 
   // Tournament: winners + host + optional mod + platform + vault
@@ -2603,13 +2691,16 @@ persistent actor Gamerholic {
           return { ok = false; err = "Unauthorized — only the tournament host or admin may pay out"; transfers = 0; amounts = emptyAmounts() };
         };
 
-        // Winners must be real participants (joined or funded) of this tournament, except
-        // for admin-mediated payouts. Bound total split bps to 10000.
-        if (winners.size() == 0) {
+        // Prefer the order recorded on-chain; a caller-supplied list is only a
+        // legacy fallback (and is stored before paying).
+        let recordedOrder = tournamentOrderGet(tournamentId);
+        let payoutWinners : [(Principal, Nat)] =
+          if (recordedOrder.size() > 0) { recordedOrder } else { winners };
+        if (payoutWinners.size() == 0) {
           return { ok = false; err = "No winners specified"; transfers = 0; amounts = emptyAmounts() };
         };
         var totalBps : Nat = 0;
-        for ((_, pctBps) in winners.vals()) {
+        for ((_, pctBps) in payoutWinners.vals()) {
           if (pctBps > 10000) {
             return { ok = false; err = "Winner split exceeds 100%"; transfers = 0; amounts = emptyAmounts() };
           };
@@ -2619,12 +2710,15 @@ persistent actor Gamerholic {
           return { ok = false; err = "Winner splits must total 100%"; transfers = 0; amounts = emptyAmounts() };
         };
         if (not isAdminCaller(caller)) {
-          for ((wp, _) in winners.vals()) {
+          for ((wp, _) in payoutWinners.vals()) {
             let isWinner = hasJoined(tournamentId, wp) or hasPrincipalIn("tour:" # tournamentId, wp) or Principal.equal(wp, caller);
             if (not isWinner) {
               return { ok = false; err = "Winner is not a tournament participant"; transfers = 0; amounts = emptyAmounts() };
             };
           };
+        };
+        if (recordedOrder.size() == 0) {
+          tournamentOrderPut(tournamentId, payoutWinners);
         };
 
         let ledger = icrc1LedgerActor();
@@ -2642,8 +2736,12 @@ persistent actor Gamerholic {
         // (legacy tournaments). Prevents username→winner fallbacks diverting the host cut.
         let hostPayee = switch (hostOpt) { case (?hp) { hp }; case null { hostPrincipal } };
 
-        let hasMod = switch (moderatorPrincipal) { case (?_) true; case null false };
-        let bps = splitBps(true, hasMod, tournamentPlatformFeeBps);
+        // A moderator cut can only be assigned by an admin; a host/player must not
+        // be able to route 2% to an arbitrary principal.
+        let modPayee = if (isAdminCaller(caller)) { moderatorPrincipal } else { null };
+        let hasMod = switch (modPayee) { case (?_) true; case null false };
+        let hostFee = if (t.hostFeeBps > 1000) { 1000 } else { t.hostFeeBps };
+        let bps = splitBpsWithHost(hostFee, hasMod, tournamentPlatformFeeBps);
         let winnersPool = (balance * bps.winner) / 10000;
         let hostAmt = (balance * bps.host) / 10000;
         let modAmt = (balance * bps.mod) / 10000;
@@ -2653,7 +2751,7 @@ persistent actor Gamerholic {
         var amounts = emptyAmounts();
         var transfers : Nat = 0;
 
-        for ((wp, pctBps) in winners.vals()) {
+        for ((wp, pctBps) in payoutWinners.vals()) {
           let share = (winnersPool * pctBps) / 10000;
           if (await payUserPlaySub(tournamentSub, wp, share, "Tournament prize: " # tournamentId)) {
             amounts := {
@@ -2664,16 +2762,20 @@ persistent actor Gamerholic {
           };
         };
 
-        if (await payUserPlaySub(tournamentSub, hostPayee, hostAmt, "Tournament host: " # tournamentId)) {
-          amounts := { amounts with host = if (hostAmt > fee) { hostAmt - fee } else { 0 } };
-          transfers += 1;
+        if (hostAmt > 0) {
+          if (await payUserPlaySub(tournamentSub, hostPayee, hostAmt, "Tournament host: " # tournamentId)) {
+            amounts := { amounts with host = if (hostAmt > fee) { hostAmt - fee } else { 0 } };
+            transfers += 1;
+          };
         };
 
-        switch (moderatorPrincipal) {
+        switch (modPayee) {
           case (?mp) {
-            if (await payUserPlaySub(tournamentSub, mp, modAmt, "Tournament mod: " # tournamentId)) {
-              amounts := { amounts with mod = if (modAmt > fee) { modAmt - fee } else { 0 } };
-              transfers += 1;
+            if (modAmt > 0) {
+              if (await payUserPlaySub(tournamentSub, mp, modAmt, "Tournament mod: " # tournamentId)) {
+                amounts := { amounts with mod = if (modAmt > fee) { modAmt - fee } else { 0 } };
+                transfers += 1;
+              };
             };
           };
           case null {};
@@ -2780,8 +2882,12 @@ persistent actor Gamerholic {
           case null { caller };
         };
 
-        let hasMod = switch (moderatorPrincipal) { case (?_) true; case null false };
-        let bps = splitBps(true, hasMod, tournamentPlatformFeeBps);
+        // A moderator cut can only be assigned by an admin; a host/player must not
+        // be able to route 2% to an arbitrary principal.
+        let modPayee = if (isAdminCaller(caller)) { moderatorPrincipal } else { null };
+        let hasMod = switch (modPayee) { case (?_) true; case null false };
+        let hostFee = if (t.hostFeeBps > 1000) { 1000 } else { t.hostFeeBps };
+        let bps = splitBpsWithHost(hostFee, hasMod, tournamentPlatformFeeBps);
         let winnersPool = (balance * bps.winner) / 10000;
         let hostAmt = (balance * bps.host) / 10000;
         let modAmt = (balance * bps.mod) / 10000;
@@ -2802,16 +2908,20 @@ persistent actor Gamerholic {
           };
         };
 
-        if (await payUserPlaySub(tournamentSub, hostPayee, hostAmt, "Tournament host: " # tournamentId)) {
-          amounts := { amounts with host = if (hostAmt > fee) { hostAmt - fee } else { 0 } };
-          transfers += 1;
+        if (hostAmt > 0) {
+          if (await payUserPlaySub(tournamentSub, hostPayee, hostAmt, "Tournament host: " # tournamentId)) {
+            amounts := { amounts with host = if (hostAmt > fee) { hostAmt - fee } else { 0 } };
+            transfers += 1;
+          };
         };
 
-        switch (moderatorPrincipal) {
+        switch (modPayee) {
           case (?mp) {
-            if (await payUserPlaySub(tournamentSub, mp, modAmt, "Tournament mod: " # tournamentId)) {
-              amounts := { amounts with mod = if (modAmt > fee) { modAmt - fee } else { 0 } };
-              transfers += 1;
+            if (modAmt > 0) {
+              if (await payUserPlaySub(tournamentSub, mp, modAmt, "Tournament mod: " # tournamentId)) {
+                amounts := { amounts with mod = if (modAmt > fee) { modAmt - fee } else { 0 } };
+                transfers += 1;
+              };
             };
           };
           case null {};
@@ -2837,6 +2947,106 @@ persistent actor Gamerholic {
   };
 
   // Room FFA table: winner + room host + optional mod + platform + vault
+  /// Migration helpers: backfill the authoritative principal on legacy records.
+  public shared({ caller }) func adminSetChallengeSeatPrincipal(
+    challengeId : ChallengeId,
+    seat : Text,
+    principal : Principal,
+  ) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
+    switch (challenges.get(challengeId)) {
+      case null { false };
+      case (?c) {
+        if (seat == "creator") {
+          challengeCreatorPut(challengeId, principal);
+          challenges.put(challengeId, { c with creator = Principal.toText(principal) });
+        } else if (seat == "opponent") {
+          challengeOpponentPut(challengeId, principal);
+          challenges.put(challengeId, { c with opponent = Principal.toText(principal) });
+        } else { return false };
+        true
+      }
+    }
+  };
+
+  public shared({ caller }) func adminSetRoomTableCreator(
+    challengeId : ChallengeId,
+    principal : Principal,
+  ) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
+    switch (roomChallengeInfo.get(challengeId)) {
+      case null { false };
+      case (?_) {
+        recordRoomSeat(challengeId, "__table_creator__", principal);
+        true
+      }
+    }
+  };
+
+  public shared({ caller }) func adminSetTournamentHost(
+    tournamentId : TournamentId,
+    principal : Principal,
+  ) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
+    switch (tournaments.get(tournamentId)) {
+      case null { false };
+      case (?_) {
+        tourCreatorPut(tournamentId, principal);
+        true
+      }
+    }
+  };
+
+  /// How many seated principals must confirm a room result, and how many have.
+  private func roomConfirmationState(chal : RoomChallengeInfo) : {
+    needed : Nat; confirmed : Nat; missing : Nat
+  } {
+    var needed : Nat = 0;
+    var confirmed : Nat = 0;
+    var missing : Nat = 0;
+    for (user in chal.participants.vals()) {
+      switch (roomSeatPrincipal(chal.id, user)) {
+        case null { missing += 1 };
+        case (?p) {
+          needed += 1;
+          if (hasPrincipalIn("rchal-confirm:" # chal.id, p)) { confirmed += 1 };
+        };
+      };
+    };
+    { needed = needed; confirmed = confirmed; missing = missing }
+  };
+
+  /// A seated player confirms the recorded room winner. The winner's claim also
+  /// counts as their own confirmation; every other seated human must confirm
+  /// before the native payout, unless an admin resolves the table.
+  public shared({ caller }) func confirmRoomChallengeResult(challengeId : ChallengeId) : async Bool {
+    switch (roomChallengeInfo.get(challengeId)) {
+      case null { false };
+      case (?chal) {
+        if (chal.status != 3 or chal.winner == "") { return false };
+        var isSeat = false;
+        for (user in chal.participants.vals()) {
+          switch (roomSeatPrincipal(challengeId, user)) {
+            case (?p) { if (Principal.equal(p, caller)) { isSeat := true } };
+            case null {};
+          };
+        };
+        if (not isSeat and not isAdminCaller(caller)) { return false };
+        addUniquePrincipal("rchal-confirm:" # challengeId, caller);
+        true
+      }
+    }
+  };
+
+  public query func getRoomChallengeConfirmations(challengeId : ChallengeId) : async {
+    needed : Nat; confirmed : Nat; missing : Nat
+  } {
+    switch (roomChallengeInfo.get(challengeId)) {
+      case null { { needed = 0; confirmed = 0; missing = 0 } };
+      case (?chal) { roomConfirmationState(chal) }
+    }
+  };
+
   public shared({ caller }) func distributeRoomChallengePrizeNativeICP(
     roomId : Text,
     challengeId : ChallengeId,
@@ -2887,6 +3097,17 @@ persistent actor Gamerholic {
           return { ok = false; err = "Unauthorized — only the room winner or admin may claim"; amounts = emptyAmounts() };
         };
 
+        // The winner's claim is their confirmation. Every other seated human must
+        // have confirmed too, so one host cannot settle a table alone.
+        let adminCaller = isAdminCaller(caller);
+        if (Principal.equal(caller, winnerPrincipal)) {
+          addUniquePrincipal("rchal-confirm:" # challengeId, caller);
+        };
+        let conf = roomConfirmationState(chal);
+        if (not adminCaller and (conf.missing > 0 or conf.confirmed < conf.needed)) {
+          return { ok = false; err = "Result not confirmed by all seated players"; amounts = emptyAmounts() };
+        };
+
         // Room host cut payee: recorded room creator principal when known, else legacy param.
         let hostPayee = switch (roomCreatorGet(roomId)) {
           case (?rp) { rp };
@@ -2906,13 +3127,15 @@ persistent actor Gamerholic {
         let bookedPot = chal.prizePool;
         let payoutBalance = if (balance > bookedPot) { bookedPot } else { balance };
 
+        // A moderator cut can only be assigned by an admin.
+        let modPayee = if (isAdminCaller(caller)) { moderatorPrincipal } else { null };
         let r = await distributeEscrowNative(
           roomSub,
           challengeId,
           payoutBalance,
           winnerPrincipal,
           ?hostPayee,
-          moderatorPrincipal,
+          modPayee,
           tournamentPlatformFeeBps,
         );
         if (r.ok) { markPayoutDone(key) };
@@ -7835,14 +8058,14 @@ persistent actor Gamerholic {
         };
         if (not isParticipant) { return false };
         
-        // Calculate fee distribution (platform rate = admin tournament knob)
-        let platformFeeBps = tournamentPlatformFeeBps;
-        let roomHostFeeBps = 200;
-        let treasuryFeeBps = 100;
-        
-        let platformFee = chal.prizePool * platformFeeBps / 10000;
-        let roomHostFee = chal.prizePool * roomHostFeeBps / 10000;
-        let treasuryFee = chal.prizePool * treasuryFeeBps / 10000;
+        // Use the same split as the native room transfer: fixed 5% host,
+        // tournament platform rate, 1% vault, no caller-assigned moderator cut.
+        // Previously this bookkeeping used 5/2/1 WICP, which disagreed with the
+        // ICP actually paid out.
+        let bps = splitBps(true, false, tournamentPlatformFeeBps);
+        let platformFee = chal.prizePool * bps.platform / 10000;
+        let roomHostFee = chal.prizePool * bps.host / 10000;
+        let treasuryFee = chal.prizePool * bps.vault / 10000;
         let winnerPayout = chal.prizePool - platformFee - roomHostFee - treasuryFee;
         
         let txId = "payout-" # Nat.toText(Int.abs(Time.now()));
@@ -7857,7 +8080,7 @@ persistent actor Gamerholic {
           ?"platform",
           ?challengeId,
           null,
-          "Platform fee (4%)"
+          "Platform fee"
         );
         
         ignore recordTreasuryTransaction(
@@ -7868,7 +8091,7 @@ persistent actor Gamerholic {
           ?chal.roomCreator,
           ?challengeId,
           null,
-          "Room host fee (2%)"
+          "Room host fee"
         );
         
         ignore recordTreasuryTransaction(

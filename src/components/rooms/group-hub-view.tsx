@@ -87,6 +87,7 @@ import {
 } from "@/lib/chat/blocks";
 import {
   claimRoomGamePrize,
+  confirmRoomGameResultOnChain,
   createRoomGameOnChain,
   isRoomMember,
   joinRoomGameOnChain,
@@ -1420,6 +1421,26 @@ function GamesTab({
     });
   };
 
+  const confirmResult = async (pot: RoomGroupPot) => {
+    try {
+      const ok = await confirmRoomGameResultOnChain(pot.id, identity);
+      ghToast({
+        title: ok ? "Result confirmed" : "Could not confirm",
+        description: ok
+          ? "Thanks — the winner can claim once every seated player has confirmed."
+          : "Only seated players can confirm this table.",
+        type: ok ? "success" : "error",
+      });
+      if (ok) onReload();
+    } catch (e) {
+      ghToast({
+        title: "Confirm failed",
+        description: e instanceof Error ? e.message : String(e),
+        type: "error",
+      });
+    }
+  };
+
   const claimWin = async (pot: RoomGroupPot) => {
     if (!who || !pot.winner) return;
     if (!namesMatch(who, pot.winner)) {
@@ -1698,6 +1719,7 @@ function GamesTab({
                   setReportWinner(p.participants?.[0] || "");
                 }}
                 onClaim={() => void claimWin(p)}
+                onConfirm={() => void confirmResult(p)}
               />
             ))}
           </Grid>
@@ -1958,6 +1980,7 @@ function PotCard({
   onStart,
   onReport,
   onClaim,
+  onConfirm,
 }: {
   pot: RoomGroupPot;
   who?: string;
@@ -1968,6 +1991,7 @@ function PotCard({
   onStart?: () => void;
   onReport?: () => void;
   onClaim?: () => void;
+  onConfirm?: () => void;
 }) {
   const open = pot.status === "open";
   const live = pot.status === "live";
@@ -2055,8 +2079,9 @@ function PotCard({
   }
 
   return (
-    <MatchCard
-      kind="group_game"
+    <VStack align="stretch" gap="2">
+      <MatchCard
+        kind="group_game"
       title={pot.title}
       game={pot.game}
       console={pot.console}
@@ -2085,13 +2110,19 @@ function PotCard({
       ctaLabel={ctaLabel}
       ctaDisabled={ctaDisabled}
       onCtaClick={onCta}
-      betable={pot.betable}
-      market={
-        pot.betable && pot.marketId
-          ? { id: pot.marketId, category: "esports", label: "Group pot" }
-          : undefined
-      }
-    />
+        betable={pot.betable}
+        market={
+          pot.betable && pot.marketId
+            ? { id: pot.marketId, category: "esports", label: "Group pot" }
+            : undefined
+        }
+      />
+      {settled && alreadySeated && !isWinner && onConfirm ? (
+        <GhButton size="sm" variant="soft" onClick={onConfirm}>
+          Confirm result
+        </GhButton>
+      ) : null}
+    </VStack>
   );
 }
 

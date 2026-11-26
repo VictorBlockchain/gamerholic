@@ -1,16 +1,75 @@
+diff -ruN patch-a/src/engine/ai.ts patch-b/src/engine/ai.ts
+--- a/src/engine/ai.ts	2026-11-26 14:46:21
++++ b/src/engine/ai.ts	2026-11-26 14:46:23
+@@ -93,7 +93,8 @@
+   const windowRoll = nextInt(rng, 3);
+   rng = windowRoll.rng;
+   const window = Math.max(3, Math.round(3 + seat.skill * 9) - windowRoll.value);
+-  const visible = state.deck.slice(0, Math.min(window, state.deck.length));
++  const pool = state.config.driver === "host" ? state.offer : state.deck;
++  const visible = pool.slice(0, Math.min(window, pool.length));
+   const other = seat.hole[0];
+   const ranked = visible
+     .map((c) => ({ c, s: holeScore(c, other, seat.personality) }))
+@@ -156,10 +157,11 @@
+ export function chooseBoardCard(state: GameState, seat: Seat): { cardId: number; rng: RngState } {
+   let rng = state.rng;
+   const hole = seat.hole.filter((c): c is number => c != null);
+-  const ranked = state.deck
++  const pool = state.config.driver === "host" ? state.offer : state.deck;
++  const ranked = pool
+     .map((c) => ({ c, s: wantScore(hole, state.board, c, seat.personality) }))
+     .sort((a, b) => b.s - a.s);
+-  const best = ranked[0]?.c ?? state.deck[0]!;
++  const best = ranked[0]?.c ?? pool[0]!;
+   const roll = nextFloat(rng);
+   rng = roll.rng;
+   const perfect = seat.skill * seat.skill;
+@@ -169,7 +171,7 @@
+     if (spec) {
+       const wrong = misreadTarget(spec, rng);
+       rng = wrong.rng;
+-      if (wrong.cardId != null && state.deck.includes(wrong.cardId)) {
++      if (wrong.cardId != null && pool.includes(wrong.cardId)) {
+         return { cardId: wrong.cardId, rng };
+       }
+     }
 diff -ruN patch-a/src/engine/index.ts patch-b/src/engine/index.ts
---- a/src/engine/index.ts	2026-11-26 14:25:38
-+++ b/src/engine/index.ts	2026-11-26 14:25:41
-@@ -4,4 +4,4 @@
+--- a/src/engine/index.ts	2026-11-26 14:46:21
++++ b/src/engine/index.ts	2026-11-26 14:46:23
+@@ -4,4 +4,5 @@
  export * from "./eval";
  export * from "./puzzles";
  export * from "./ai";
 -export { reducer, createLobby, chipSum, normalizeConfig, buildSeats, autoUntilHuman, actorPrompt, scaleBlinds, blindsForHand } from "./reducer";
-+export { reducer, createLobby, newSeed, chipSum, normalizeConfig, buildSeats, autoUntilHuman, actorPrompt, scaleBlinds, blindsForHand } from "./reducer";
++export { viewFor } from "./view";
++export { reducer, createLobby, newSeed, OFFER_SIZE, chipSum, normalizeConfig, buildSeats, autoUntilHuman, actorPrompt, scaleBlinds, blindsForHand } from "./reducer";
 diff -ruN patch-a/src/engine/reducer.ts patch-b/src/engine/reducer.ts
---- a/src/engine/reducer.ts	2026-11-26 14:25:38
-+++ b/src/engine/reducer.ts	2026-11-26 14:25:41
-@@ -238,9 +238,25 @@
+--- a/src/engine/reducer.ts	2026-11-26 14:46:21
++++ b/src/engine/reducer.ts	2026-11-26 14:46:23
+@@ -149,6 +149,7 @@
+     bbSeat: null,
+     stackAtHandStart: [],
+     deck: [],
++    offer: [],
+     board: [],
+     puzzles: [],
+     puzzleDifficulty: "easy",
+@@ -223,9 +224,10 @@
+       if (state.actor !== action.seat) return state;
+       return applyPick(state, action.seat, action.cardId);
+     case "TIMEOUT_PICK": {
+-      if (state.actor !== action.seat || !state.deck.length) return state;
+-      const roll = nextInt(state.rng, state.deck.length);
+-      return applyPick({ ...state, rng: roll.rng }, action.seat, state.deck[roll.value]!);
++      const pool = state.config.driver === "host" ? state.offer : state.deck;
++      if (state.actor !== action.seat || !pool.length) return state;
++      const roll = nextInt(state.rng, pool.length);
++      return applyPick({ ...state, rng: roll.rng }, action.seat, pool[roll.value]!);
+     }
+     case "AI_PICK":
+       return aiPick(state);
+@@ -238,9 +240,37 @@
    }
  }
  
@@ -19,6 +78,18 @@ diff -ruN patch-a/src/engine/reducer.ts patch-b/src/engine/reducer.ts
 + * a seed generated and committed by the authoritative host instead; a wall-clock
 + * seed is guessable and must never be used for wagering.
 + */
++/** How many cards the rail exposes at once. The rest of the deck stays hidden. */
++export const OFFER_SIZE = 12;
++
++function refillOffer(offer: number[], deck: number[]): number[] {
++  const out = offer.slice();
++  for (const card of deck) {
++    if (out.length >= OFFER_SIZE) break;
++    if (!out.includes(card)) out.push(card);
++  }
++  return out;
++}
++
 +export function newSeed(): string {
 +  const bytes = new Uint8Array(16);
 +  const webCrypto = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
@@ -37,9 +108,114 @@ diff -ruN patch-a/src/engine/reducer.ts patch-b/src/engine/reducer.ts
    const lobby = createLobby({ ...full, seed });
    return { ...lobby, seed, rng: hashSeed(seed), config: { ...full, seed } };
  }
+@@ -335,6 +365,7 @@
+     bbSeat,
+     stackAtHandStart,
+     deck,
++    offer: deck.slice(0, Math.min(OFFER_SIZE, deck.length)),
+     board: [],
+     puzzles: holePuzzles.puzzles,
+     puzzleDifficulty: "easy",
+@@ -375,7 +406,12 @@
+ function applyPick(state: GameState, seatId: number, cardId: number): GameState {
+   if (state.phase !== "deal_hole" && state.phase !== "deal_board") return state;
+   if (!state.deck.includes(cardId)) return state;
++  // In host/referee mode the rail offer is authoritative: a pick outside the
++  // visible cards is forged even when the card is still in the deck. Local
++  // free play keeps the full rail as a single-player game.
++  if (state.config.driver === "host" && !state.offer.includes(cardId)) return state;
+   const deck = state.deck.filter((c) => c !== cardId);
++  const offer = refillOffer(state.offer.filter((c) => c !== cardId), deck);
+   const transcript = [...state.transcript, { type: "PICK" as const, seat: seatId, cardId }];
+   if (state.phase === "deal_hole") {
+     const seats = state.seats.map((s) => {
+@@ -390,6 +426,7 @@
+       ...state,
+       seats,
+       deck,
++      offer,
+       transcript,
+       picksDone: dealt,
+       actor: next,
+@@ -406,6 +443,7 @@
+     ...state,
+     seats,
+     deck,
++    offer,
+     board,
+     transcript,
+     picksDone,
+@@ -528,7 +566,11 @@
+   const seat = state.seats[state.actor];
+   if (!seat || seat.isHuman) return state;
+   const choice = state.phase === "deal_hole" ? chooseHoleCard(state, seat) : chooseBoardCard(state, seat);
+-  return applyPick({ ...state, rng: choice.rng }, seat.id, choice.cardId);
++  // Host mode returns above, so the CPU always plays the local (full) rail.
++  const pool = state.deck;
++  const cardId = pool.includes(choice.cardId) ? choice.cardId : pool[0];
++  if (cardId == null) return state;
++  return applyPick({ ...state, rng: choice.rng }, seat.id, cardId);
+ }
+ 
+ function aiBet(state: GameState): GameState {
+diff -ruN patch-a/src/engine/types.ts patch-b/src/engine/types.ts
+--- a/src/engine/types.ts	2026-11-26 14:46:21
++++ b/src/engine/types.ts	2026-11-26 14:46:23
+@@ -224,6 +224,8 @@
+   /** Stacks captured before blinds, so hand deltas include the blinds. */
+   stackAtHandStart: number[];
+   deck: number[];
++  /** Cards currently offered on the rail. Picks outside this set are rejected. */
++  offer: number[];
+   board: number[];
+   puzzles: PuzzleSpec[];
+   puzzleDifficulty: Difficulty;
+diff -ruN patch-a/src/engine/view.ts patch-b/src/engine/view.ts
+--- a/src/engine/view.ts	1969-12-31 19:00:00
++++ b/src/engine/view.ts	2026-11-26 14:46:23
+@@ -0,0 +1,39 @@
++import type { GameState } from "./types";
++
++/**
++ * A per-seat snapshot for a host or referee to send to one client.
++ *
++ * It removes the undealt deck, masks every other seat's hole cards, drops the
++ * pick transcript (which reveals which card ids were taken) and keeps only the
++ * puzzle specs for cards that seat is allowed to see. The offer is the rail the
++ * engine will accept a pick from, so the host can send it without the deck.
++ */
++export function viewFor(state: GameState, seatIndex: number): GameState {
++  const reveal =
++    state.phase === "showdown" ||
++    state.phase === "game_over" ||
++    Boolean(state.showdown?.reveal);
++  const seat = state.seats[seatIndex];
++  const visible = new Set<number>(state.offer);
++  for (const card of state.board) visible.add(card);
++  if (seat) {
++    for (const card of seat.hole) if (card != null) visible.add(card);
++  }
++  if (reveal && state.showdown) {
++    for (const hand of state.showdown.hands) {
++      for (const card of hand.cards) visible.add(card);
++    }
++  }
++  return {
++    ...state,
++    deck: [],
++    rng: { a: 0, b: 0, c: 0, d: 0 },
++    seats: state.seats.map((s) =>
++      s.id === seatIndex || reveal
++        ? { ...s, hole: [s.hole[0], s.hole[1]] }
++        : { ...s, hole: [null, null] },
++    ),
++    puzzles: state.puzzles.filter((p) => visible.has(p.cardId)),
++    transcript: [],
++  };
++}
 diff -ruN patch-a/src/host/types.ts patch-b/src/host/types.ts
---- a/src/host/types.ts	2026-11-26 14:25:38
-+++ b/src/host/types.ts	2026-11-26 14:25:41
+--- a/src/host/types.ts	2026-11-26 14:46:21
++++ b/src/host/types.ts	2026-11-26 14:46:23
 @@ -144,6 +144,16 @@
    /** Chair this client may grab and bet for. Defaults to 0 in local mode, and to none in host mode. */
    interactiveSeat?: number | null;
@@ -57,9 +233,40 @@ diff -ruN patch-a/src/host/types.ts patch-b/src/host/types.ts
    aiDelayMs?: number;
    /**
     * Pixels to keep clear at the bottom for a host overlay (chat bar, tab bar).
+diff -ruN patch-a/src/mount.tsx patch-b/src/mount.tsx
+--- a/src/mount.tsx	2026-11-26 14:46:21
++++ b/src/mount.tsx	2026-11-26 14:46:23
+@@ -1,12 +1,15 @@
+ import { createRoot, type Root } from "react-dom/client";
+ import type { GameAction, GameState } from "./engine";
+ import type { MountOptions } from "./host/types";
++import { viewFor } from "./engine/view";
+ import { GameApp, type TableBridge } from "./ui/GameApp";
+ 
+ export interface PuzzleHoldemHandle {
+   unmount: () => void;
+-  /** Latest table snapshot. */
++  /** Latest table snapshot (full state; for a host/referee only). */
+   getState: () => GameState;
++  /** A per-seat view: no deck, no other hole cards, no pick transcript. */
++  getView: (seat: number) => GameState;
+   /** Apply one engine action. In host mode this is how every seat acts. */
+   dispatch: (action: GameAction) => void;
+   /** Fires after every reducer step. Returns an unsubscribe. */
+@@ -41,6 +44,10 @@
+     getState() {
+       if (!getStateRef) throw new Error("Puzzle Hold'em is not mounted.");
+       return getStateRef();
++    },
++    getView(seat) {
++      if (!getStateRef) throw new Error("Puzzle Hold'em is not mounted.");
++      return viewFor(getStateRef(), seat);
+     },
+     dispatch(action) {
+       if (!dispatchRef) throw new Error("Puzzle Hold'em is not mounted.");
 diff -ruN patch-a/src/ui/GameApp.tsx patch-b/src/ui/GameApp.tsx
---- a/src/ui/GameApp.tsx	2026-11-26 14:25:38
-+++ b/src/ui/GameApp.tsx	2026-11-26 14:25:41
+--- a/src/ui/GameApp.tsx	2026-11-26 14:46:21
++++ b/src/ui/GameApp.tsx	2026-11-26 14:46:23
 @@ -1,8 +1,8 @@
  import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
  import { chooseBoardCard, chooseHoleCard } from "../engine/ai";
@@ -143,6 +350,15 @@ diff -ruN patch-a/src/ui/GameApp.tsx patch-b/src/ui/GameApp.tsx
      } finally {
        setBusy(false);
      }
+@@ -690,7 +695,7 @@
+                 </div>
+                 <CardSlider
+                   ref={sliderRef}
+-                  deck={state.deck}
++                  deck={state.config.driver === "host" ? state.offer : state.deck}
+                   puzzles={state.puzzles}
+                   mode={state.phase === "deal_hole" ? "mixed" : "puzzle"}
+                   speed={
 @@ -806,7 +811,7 @@
                  })}
              </div>
@@ -153,12 +369,69 @@ diff -ruN patch-a/src/ui/GameApp.tsx patch-b/src/ui/GameApp.tsx
                </button>
              </div>
 diff -ruN patch-a/tests/engine.test.ts patch-b/tests/engine.test.ts
---- a/tests/engine.test.ts	2026-11-26 14:25:38
-+++ b/tests/engine.test.ts	2026-11-26 14:25:40
-@@ -628,3 +628,13 @@
-     expect(chenScore(parseCard("Ah"), parseCard("Kh"))).toBeGreaterThan(chenScore(parseCard("Ah"), parseCard("7d")));
+--- a/tests/engine.test.ts	2026-11-26 14:46:21
++++ b/tests/engine.test.ts	2026-11-26 14:46:23
+@@ -5,6 +5,7 @@
+ import { makePuzzle, solvePuzzle } from "../src/engine/puzzles";
+ import { hashSeed } from "../src/engine/rng";
+ import { autoUntilHuman, blindsForHand, chipSum, createLobby, normalizeConfig, reducer, scaleBlinds } from "../src/engine/reducer";
++import { viewFor } from "../src/engine/view";
+ import type { Difficulty, GameAction, GameConfig, GameState } from "../src/engine/types";
+ 
+ function cfg(partial: Partial<GameConfig> = {}): GameConfig {
+@@ -39,6 +40,7 @@
+       bbSeat: null,
+       stackAtHandStart: [],
+       deck: [],
++      offer: [],
+       board: [],
+       puzzles: [],
+       puzzleDifficulty: "easy",
+@@ -620,11 +622,54 @@
+     expect(state.actor).not.toBe(actor);
+     expect(state.seats[actor]?.hole.some(Boolean)).toBe(true);
    });
++
++  it("rejects a host-mode pick outside the rail offer and masks a seat view", () => {
++    const state = reducer(createLobby(), {
++      type: "START",
++      config: {
++        opponents: 1,
++        startingStack: 1000,
++        smallBlind: 5,
++        bigBlind: 10,
++        heroName: "Ada",
++        seed: "offer",
++        buttonSeat: 1,
++        driver: "host",
++        seats: [
++          { name: "Ada", isHuman: true, principal: "aaaaa-aa" },
++          { name: "Bea", isHuman: true, principal: "bbbbb-bb" },
++        ],
++      },
++    });
++    const actor = state.actor!;
++    const outside = state.deck.find((c) => !state.offer.includes(c))!;
++    expect(reducer(state, { type: "PICK", seat: actor, cardId: outside })).toBe(state);
++    const next = reducer(state, { type: "PICK", seat: actor, cardId: state.offer[0]! });
++    expect(next.seats[actor]!.hole.some(Boolean)).toBe(true);
++
++    const view = viewFor(state, actor);
++    expect(view.deck).toEqual([]);
++    expect(view.transcript).toEqual([]);
++    expect(view.seats[actor]!.hole).toEqual(state.seats[actor]!.hole);
++    const other = state.seats.find((s) => s.id !== actor)!;
++    expect(view.seats[other.id]!.hole).toEqual([null, null]);
++    expect(view.puzzles.every((p) => state.offer.includes(p.cardId))).toBe(true);
++  });
  });
+ 
+ describe("ai", () => {
+   it("scores premium hands above junk", () => {
+     expect(chenScore(parseCard("Ah"), parseCard("Ad"))).toBeGreaterThan(chenScore(parseCard("7c"), parseCard("2d")));
+     expect(chenScore(parseCard("Ah"), parseCard("Kh"))).toBeGreaterThan(chenScore(parseCard("Ah"), parseCard("7d")));
++  });
++});
 +
 +describe("table seed", () => {
 +  it("uses fresh entropy instead of the wall clock when no host seed is supplied", () => {
@@ -167,5 +440,5 @@ diff -ruN patch-a/tests/engine.test.ts patch-b/tests/engine.test.ts
 +    expect(a.seed).toMatch(/^saloon-[0-9a-f]{32}$/);
 +    expect(b.seed).toMatch(/^saloon-[0-9a-f]{32}$/);
 +    expect(a.seed).not.toBe(b.seed);
-+  });
-+});
+   });
+ });

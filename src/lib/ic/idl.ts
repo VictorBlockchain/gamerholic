@@ -796,6 +796,18 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
       [],
     ),
     getRoomChallenges: I.Func([I.Text], [I.Vec(RoomChallengeInfo)], ["query"]),
+    confirmRoomChallengeResult: I.Func([ChallengeId], [I.Bool], []),
+    getRoomChallengeConfirmations: I.Func(
+      [ChallengeId],
+      [
+        I.Record({
+          needed: I.Nat,
+          confirmed: I.Nat,
+          missing: I.Nat,
+        }),
+      ],
+      ["query"],
+    ),
     getRoomPlayerStats: I.Func(
       [I.Text, Address],
       [I.Opt(RoomPlayerStats)],

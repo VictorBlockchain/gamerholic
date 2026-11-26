@@ -621,6 +621,18 @@ export async function joinRoomGameOnChain(
   return (await actor.joinRoomChallenge(user, challengeId)) as boolean;
 }
 
+/**
+ * A seated player confirms the recorded winner. The winner's claim also counts
+ * as a confirmation; all other seated humans must confirm before the payout.
+ */
+export async function confirmRoomGameResultOnChain(
+  challengeId: string,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = await requireActor(identity);
+  return (await actor.confirmRoomChallengeResult(challengeId)) as boolean;
+}
+
 /** Game host starts the FFA once every seat is filled. */
 export async function startRoomGameOnChain(
   gameHost: string,

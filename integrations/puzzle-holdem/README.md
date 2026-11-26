@@ -43,7 +43,12 @@ What it changes:
   arbitrary embedding site.
 - `HYDRATE` is ignored unless the host opts in with `allowHydrate: true`;
   snapshots replace stacks and cards wholesale.
-- Adds a test that two unseeded tables get different 128-bit seeds.
+- Host mode (`driver: "host"`) rejects any `PICK` outside the 12-card rail
+  `offer`; local free play keeps the full rail. `viewFor(state, seat)` and the
+  mount handle's `getView(seat)` return a per-seat snapshot with the deck,
+  opponents' hole cards, the pick transcript and non-offer puzzles removed.
+- Adds tests for fresh 128-bit seeds, forged off-offer picks in host mode and
+  seat-view masking.
 
 It does **not** add a referee, per-seat views, or pick validation — those need
 the server-authoritative dealer described in the review.

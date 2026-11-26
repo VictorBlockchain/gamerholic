@@ -26,10 +26,11 @@ and `src/lib/...` are this repository.
   connected to this game. The review below therefore separates *engine
   fairness* from *platform settlement*.
 
-**Bottom line:** the platform's caller-authorization holes are fixed and local
-tables no longer use a clock seed, but the game is still host-reported: the
-client knows the deck, picks are not referee-validated, and a room host can lie
-about a result. Free CPU play only until the server-side referee exists.
+**Bottom line:** the platform authorization holes, room result trust, tournament
+order and fee inconsistencies are fixed, and host-mode picks/views are now
+enforced. The remaining gap is the **authoritative game server**: host mode
+builds the evidence (offer, per-seat views, transcript) but no server process
+holds the deck and signs the result. Free CPU play until that service exists.
 
 ## 0. Hardening landed — 26 Nov 2026
 
@@ -44,10 +45,12 @@ about a result. Free CPU play only until the server-side referee exists.
 | Local game seed | **Fixed** — `crypto.getRandomValues` instead of `saloon-${Date.now()}`; a host seed is still required for paid tables. |
 | Game parent messaging | **Fixed** — `postMessage` uses the page origin (or `parentOrigin`), not `"*"`. |
 | Game snapshots | **Fixed** — `HYDRATE` is ignored unless `allowHydrate: true`. |
-| Server referee / per-seat views / pick validation | **Open** — the client still knows the deck and picks are not referee-checked. |
-| Room host result trust | **Open** — an authorized host can still name any participant winner. |
-| Tournament finishing order | **Open** — the host still chooses the winner list; no on-chain order. |
-| `hostFeeBps`, room fee bookkeeping, admin/service fee, mod payee | **Open** — see §9. |
+| Pick validation / per-seat views | **Fixed in host mode** — `PICK` must be in the 12-card `offer`, and `viewFor`/`getView` strip the deck, other holes and the transcript. Local free play keeps the full rail. |
+| Authoritative game server | **Open** — there is still no server process; a host can fabricate state or views. |
+| Room host result trust | **Fixed** — every seated human principal must confirm the recorded winner; the winner's claim auto-confirms; admins can resolve. Legacy seats without a principal need an admin. |
+| Tournament finishing order | **Fixed (host-authored)** — `recordTournamentFinishingOrder` stores the order on-chain; distribution reads it and ignores a mismatched caller list. |
+| `hostFeeBps`, room fee bookkeeping, mod payee | **Fixed** — tournament/team payouts use `hostFeeBps`; room bookkeeping uses the native split; moderator cuts are admin-only. |
+| Admin/service fee | **Open** — the platform fee is the service fee; there is no separate admin leg. |
 
 The sections below retain the pre-fix audit; items above supersede the matching
 findings. The game changes are in `integrations/puzzle-holdem/hardening.patch`
@@ -215,12 +218,11 @@ refund. The README confirms: “Room payouts are one winner” (README:345).
 - **Bracket:** the legacy `advanceTournament`/`getCurrentBracketMatches` are
   still unguarded/broken; CBL’s separate fixture layer is the pattern to reuse.
 - **Sit-and-go:** `distributeTournamentPrizesNativeICP` supports multiple
-  winners by bps (`main.mo:2554`). It now admits only the host or an admin
-  (`:2587`) and requires the splits to total 100% (`:2615`), which closes the
-  “any joined player names themselves” hole. The winner list is still
-  host-supplied, there is no recorded finishing order, and the game adapter
-  emits only one `payoutPrincipal` — so top-finisher payouts remain
-  unimplemented and host-trusted.
+  winners by bps and now admits only the host or an admin, requires 100% splits,
+  and reads the order stored by `recordTournamentFinishingOrder` instead of a
+  caller-supplied list. The order is host-authored (auditable, not trustless),
+  and the game adapter still emits one `payoutPrincipal`, so top-finisher
+  payouts are recorded/settled but the game UI does not produce them yet.
 - Team payouts (`distributeTournamentTeamNativeICP`, `:2686`) are the safer
   pattern: host/admin-only, splits must total 10000, every member principal is
   resolved first.
@@ -258,8 +260,8 @@ supplied, vault 100 fixed, platform = configured bps (≤2000), winner = rest.
 | Mode | Status | Blockers |
 | --- | --- | --- |
 | Free CPU play (current `/arcade/puzzle-poker`) | **Fine** | None; no money |
-| Room table, 1 human + CPUs, paid | **Not safe** | Client-known deck, unvalidated picks, host-trusted result; auth/funding now fixed |
-| Room table, 2–9 humans | **Not built** | No sync, no per-player view, host is authority |
+| Room table, 1 human + CPUs, paid | **Not safe** | No authoritative game server; the host is still the reducer |
+| Room table, 2–9 humans | **Not built** | No sync; views/offers exist but need a server to hold the deck |
 | Heads-up challenge | **Not built** | No challenge adapter; game referee missing (score auth fixed) |
 | Bracket | **Not built** | No bracket adapter; legacy bracket unsafe |
 | Sit-and-go (3–9) | **Not built** | No adapter; host-supplied winners, no finishing order |
@@ -292,9 +294,9 @@ supplied, vault 100 fixed, platform = configured bps (≤2000), winner = rest.
    caller's own funding.
 8. ~~Per-seat room funding (amount == entryFee, funded caller required)~~
    **Done**. Per-table escrow subaccounts are still advisable for isolation.
-9. Sit-and-go finishing order on-chain (or a verified transcript) and
-   distribution from that order; host/admin restriction and 100% split are
-   **done**, the recorded order is not.
+9. ~~Sit-and-go finishing order on-chain~~ **Done (host-authored)** via
+   `recordTournamentFinishingOrder`; distribution reads it. A *verified* order
+   still needs the game referee.
 10. One fee policy: make the native path honour `hostFeeBps` (or remove it),
     retire the legacy bookkeeping, and define any admin fee explicitly.
 11. Handle CPU wins and aborts (refund/rollover) instead of stranding escrow.
@@ -303,7 +305,8 @@ supplied, vault 100 fixed, platform = configured bps (≤2000), winner = rest.
 
 12. Recover and commit the integration files from the paused agent, pin the
     game commit, and wire `/arcade/puzzle-poker` as a *free* table until the
-    referee exists.
+    referee exists. Host-mode offers/views are done; the authoritative server
+    is still the missing piece.
 
 ---
 
@@ -346,6 +349,16 @@ sent to mainnet. Before upgrading `gh_backend`:
 - **Legacy challenges and tournaments with username-only creators** (no recorded
   principal) will reject participant score calls and host-only payouts. Handle
   them with an admin, or add a migration that backfills the principal.
+- **Room confirmations are live:** every seated human must confirm the recorded
+  winner; the winner's claim auto-confirms, and the group hub now shows a
+  "Confirm result" button for the other seats. A missing confirmation blocks
+  the payout until an admin resolves it.
+- **Tournament order:** the host can call `recordTournamentFinishingOrder`
+  before distributing (the distribution also records a host-supplied order on
+  the fly). Re-recording is allowed until the payout marker is set.
+- **Migration setters** `adminSetChallengeSeatPrincipal`,
+  `adminSetRoomTableCreator` and `adminSetTournamentHost` can backfill legacy
+  records before retrying a payout.
 - **The tournament host-only payout** matches the claim panel's "only the host
   can run claim" copy, but a winner can no longer trigger the native transfer
   themselves; confirm the host UX before enabling more tournaments.
