@@ -8,6 +8,31 @@ rotatedCourt.addEventListener('change',releaseStick);
 const actionButtons=Object.fromEntries(Array.from(document.querySelectorAll('[data-action]'),button=>[button.dataset.action,button]));
 let finger=null;
 
+const scoreOverlay=document.querySelector('.score');
+function fadeScoreOverPlayer(ctx,x,y){
+  if(!touchCourt.matches){
+    scoreOverlay.classList.remove('over-player');
+    return;
+  }
+  const canvas=ctx.canvas;
+  const view=canvas.getBoundingClientRect();
+  const hud=scoreOverlay.getBoundingClientRect();
+  const transform=ctx.getTransform();
+  function screenPoint(worldX,worldY){
+    const point=transform.transformPoint({x:worldX,y:worldY});
+    const u=point.x/canvas.width,v=point.y/canvas.height;
+    return rotatedCourt.matches
+      ?{x:view.right-v*view.width,y:view.top+u*view.height}
+      :{x:view.left+u*view.width,y:view.top+v*view.height};
+  }
+  const head=screenPoint(x,y-74);
+  const feet=screenPoint(x,y+5);
+  const padding=22*Math.hypot(transform.a,transform.b)*canvas.clientWidth/canvas.width;
+  scoreOverlay.classList.toggle('over-player',
+    Math.min(head.x,feet.x)-padding<hud.right&&Math.max(head.x,feet.x)+padding>hud.left&&
+    Math.min(head.y,feet.y)-padding<hud.bottom&&Math.max(head.y,feet.y)+padding>hud.top);
+}
+
 function releaseStick(){
   const pointer=finger;
   finger=null;
@@ -31,16 +56,23 @@ function steer(event){
   knob.style.transform='translate('+stickAxis.x*radius+'px,'+stickAxis.y*radius+'px)';
 }
 stick.onpointerdown=event=>{
-  if(finger!==null || state!=='playing')return;
+  if(state!=='playing')return;
+  if(finger!==null){
+    if(!event.isPrimary)return;
+    releaseStick();
+  }
   event.preventDefault();
   finger=event.pointerId;
   stick.setPointerCapture(finger);
   steer(event);
 };
 stick.onpointermove=steer;
-stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=event=>{
+function endStick(event){
   if(event.pointerId===finger)releaseStick();
-};
+}
+stick.onlostpointercapture=endStick;
+window.addEventListener('pointerup',endStick,true);
+window.addEventListener('pointercancel',endStick,true);
 
 // Each thumb has its own pointer. Track the stick independently from action taps.
 function bindControl(button,activate){
@@ -59,39 +91,37 @@ bindControl(moves,()=>{
   skillsOpen=!skillsOpen;
   updateActionLabels();
 });
+const defenseActions=['block','steal','switch'];
+const attackActions=['burst','pass','shoot','lob','dunk','glass'];
+function controllerPhase(side){
+  if(inbound)return inbound.team===side?'inbound':'waiting';
+  if(opening)return 'opening';
+  return passFlight||lob||holder?.team===side||flight?.player.team===side?'attack':'defense';
+}
 function updateActionLabels(){
   const side=window.leagueGame?.side??0;
-  const ownInbound=inbound?.team===side;
-  const hasBall=holder&&controlled===holder&&!opening&&!inbound&&!flight;
-  if(!hasBall)skillsOpen=false;
-  const offRim=!window.leagueGame&&!flight&&rebound?.bounces===0;
-  const layout=inbound?(ownInbound?'inbound':'waiting'):opening?'opening':offRim?'rebound':skillsOpen?'skills':'play';
+  const phase=controllerPhase(side);
+  const canUseMoves=phase==='attack'&&holder===controlled;
+  if(!canUseMoves)skillsOpen=false;
+  const layout=skillsOpen?'skills':phase;
   updatePossessionClock();
   controls.dataset.layout=layout;
-  moves.hidden=!hasBall;
-  $('scheme').hidden=layout!=='play'||Boolean(hasBall);
+  moves.hidden=!canUseMoves;
+  $('scheme').hidden=phase!=='defense';
   moves.setAttribute('aria-expanded',String(skillsOpen));
   moves.textContent=skillsOpen?'Back':'Moves';
-  for(const [key,button] of Object.entries(actionButtons)){
-    button.hidden=layout==='inbound'?key!=='pass':
-      layout==='waiting'?true:layout==='opening'?key!=='shoot':
-      layout==='rebound'?key!=='rebound':
-      layout==='skills'?!CourtRules.handles.includes(key):key==='rebound'||CourtRules.handles.includes(key);
-  }
-  const boardReady=offRim&&CourtRules.withinReach(controlled,rebound,true);
-  actionButtons.rebound.disabled=!boardReady;
-  actionButtons.rebound.classList.toggle('board-ready',boardReady);
+  const visible=layout==='inbound'?['pass']:layout==='waiting'?[]:
+    layout==='opening'?(side===0?['shoot']:[]):layout==='skills'?[...CourtRules.handles,...(!window.leagueGame?['trickpass']:[])]:
+    layout==='defense'?defenseActions:attackActions;
+  for(const [key,button] of Object.entries(actionButtons))button.hidden=!visible.includes(key);
   actionButtons.cross.textContent=controlled?.hand===-1?'Wrap':'Cross';
-  const attacking=(opening&&side===0)||Boolean(lob)||holder?.team===side||ownInbound||flight?.player.team===side;
   const canContest=flight?.dunk&&flight.player.team!==side&&CourtRules.dunkBlockOdds(flight,controlled,flight.player)>0;
-  actionButtons.shoot.classList.toggle('contest',Boolean(canContest));
+  actionButtons.block.classList.toggle('contest',Boolean(canContest));
   const remaining=controlled?.recharge||0;
   $('burst').disabled=remaining>0;
-  actionButtons.pass.disabled=ownInbound&&inbound.travel!==undefined;
-  const names={burst:controlled?.burst>0?'Turbo!':remaining>0?Math.ceil(remaining)+'s':'Burst',shoot:window.leagueGame&&rebound?'Rebound':attacking?'Shoot':'Block',pass:ownInbound||attacking?'Pass':'Switch',dunk:attacking?'Dunk':'Steal'};
-  for(const [key,name] of Object.entries(names)){
-    if(actionButtons[key].textContent!==name)actionButtons[key].textContent=name;
-  }
+  actionButtons.pass.disabled=Boolean(passFlight)||(phase==='inbound'&&inbound.travel!==undefined);
+  const burstLabel=controlled?.burst>0?'Turbo!':remaining>0?Math.ceil(remaining)+'s':'Burst';
+  if(actionButtons.burst.textContent!==burstLabel)actionButtons.burst.textContent=burstLabel;
 }
 const schemes=['pressure','fallback','double'];
 const schemeNames={pressure:'Pressure',fallback:'Fall back',double:'Double team'};
@@ -127,6 +157,7 @@ function showMenu(title,copy,finished){
   $('menu-title').textContent=title;
   $('menu-copy').textContent=copy;
   $('resume').hidden=finished;
+  $('cpu-rematch').hidden=Boolean(window.leagueGame);
   updateMenuScore();
   if(!menu.open)menu.showModal();
   if(!finished)$('resume').focus();
@@ -150,6 +181,11 @@ function resumeMatch(){
 }
 $('pause').onclick=pauseMatch;
 $('resume').onclick=resumeMatch;
+$('cpu-rematch').onclick=()=>{
+  if(window.leagueGame)return;
+  menu.close();
+  startPractice();
+};
 menu.oncancel=event=>{event.preventDefault();resumeMatch();};
 $('leave').onclick=()=>{
   if(window.leagueGame){leagueLeave();return;}
@@ -162,7 +198,7 @@ $('leave').onclick=()=>{
   setup();
   $('start').focus();
 };
-window.addEventListener('blur',pauseMatch);
+window.addEventListener('blur',()=>{if(!touchCourt.matches)pauseMatch();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseMatch();});
 
 const courtElement=$('court');

@@ -67,11 +67,11 @@ const CourtRules=(()=>{
     const radius=jump?30+jumpAttr*.085:20+jumpAttr*.06;
     return b.t>.12&&b.z<=height&&Math.hypot(player.x-b.x,player.y-b.y)<=radius;
   }
-  function pickupIndex(players,b){
+  function pickupIndex(players,b,jump=false){
     let nearest=-1,gap=Infinity;
     players.forEach((p,i)=>{
       const d=Math.hypot(p.x-b.x,p.y-b.y);
-      if(d<gap&&withinReach(p,b)){nearest=i;gap=d;}
+      if(d<gap&&withinReach(p,b,jump)){nearest=i;gap=d;}
     });
     return nearest;
   }

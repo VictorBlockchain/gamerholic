@@ -222,6 +222,17 @@ const hoops=[{x:78,y:265},{x:842,y:265}];
 const keys=new Set();
 const stickAxis={x:0,y:0};
 let state='ready', players, controlled, holder, flight, score, time, streak, cooldown, cpuTimer, possession, shotLimit, highlight, lob, inbound, rebound, opening=false, defense='pressure', elapsed=0;
+let passFlight=null, nextTrick=0;
+const passNames={chest:'Chest pass',bounce:'Bounce pass',wrap:'Behind-the-back pass',hook:'Hook pass'};
+function startPass(from,receiver,trick){
+  const styles=['bounce','wrap','hook'];
+  const style=trick?styles[nextTrick++%styles.length]:'chest';
+  passFlight={from:{x:from.x,y:from.y},receiver,style,t:0,
+    duration:Math.min(.66,.32+distance(from,receiver)/980)+(trick?.12:0)};
+  holder=null;
+  playSound('pass');
+  announce(passNames[style]+'!');
+}
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const basketFor=team=>hoops[1-team];
 function announce(message){$('status').textContent=message;}
@@ -251,6 +262,7 @@ const cpuLevels={
 };
 let cpuLevel=cpuLevels.pro;
 function setup(){
+  nextTrick=0;
   celebration=null;$('reaction-card').hidden=true;
   opening=false;
   players=[selected,selected%rosterSize+1,((selected+647)%rosterSize)+1,((selected+1831)%rosterSize)+1].map((id,i)=>({...bot(id),team:i<2?0:1,x:0,y:0,pose:0}));
@@ -273,7 +285,7 @@ function advanceShotClock(dt){
 }
 function resetPlay(team){
   [[285,238],[360,352],[635,238],[560,352]].forEach(([x,y],i)=>Object.assign(players[i],{x,y,pose:0}));
-  holder=players[team*2];controlled=players[0];flight=null;highlight=null;lob=null;inbound=null;rebound=null;cpuTimer=.75;resetShotClock();
+  holder=players[team*2];controlled=players[0];flight=null;highlight=null;lob=null;inbound=null;rebound=null;passFlight=null;cpuTimer=.75;resetShotClock();
 }
 function move(player,dx,dy,dt){
   const magnitude=Math.hypot(dx,dy);
@@ -436,7 +448,7 @@ function updateRebound(dt){
   CourtRules.rollBall(board,dt);
   if(airborne&&board.bounces>0)announce('Loose ball! Chase it down.');
   for(const p of players)if(p!==controlled)seek(p,board,dt*.84,12);
-  const index=CourtRules.pickupIndex(players,board);
+  const index=CourtRules.pickupIndex(players,board,board.bounces===0);
   if(index>=0)collectMiss(players[index]);
 }
 function contestSlam(defender){
@@ -451,13 +463,20 @@ function contestSlam(defender){
   announce(teamName(defender.team)+' stuffs the dunk!');
 }
 function action(type){
-  if(window.leagueGame){leagueInput(type);return;}
+  if(window.leagueGame){
+    const phase=controllerPhase(window.leagueGame.side);
+    const legacy={block:'shoot',steal:'dunk',switch:'pass'};
+    if(type==='trickpass')return;
+    if(phase==='defense'&&legacy[type])leagueInput(legacy[type]);
+    else if(phase!=='defense'&&phase!=='waiting'&&!legacy[type])leagueInput(type);
+    return;
+  }
   if(state!=='playing')return;
   if(inbound){
     if(type==='pass'&&inbound.team===0&&inbound.travel===undefined)throwInbound();
     return;
   }
-  if(highlight)return;
+  if(highlight||passFlight)return;
   if(CourtRules.handles.includes(type)){
     if(holder!==controlled||opening||inbound)return;
     const defenders=players.filter(p=>p.team!==controlled.team).sort((a,b)=>distance(a,controlled)-distance(b,controlled));
@@ -470,7 +489,7 @@ function action(type){
   }
   if(controlled.handle&&holder===controlled)return;
   if(flight?.dunk){
-    if(type==='shoot'&&flight.player.team!==controlled.team)contestSlam(controlled);
+    if(type==='block'&&flight.player.team!==controlled.team)contestSlam(controlled);
     return;
   }
   if(type==='burst'){if(!opening&&!inbound)CourtRules.burst(controlled);return;}
@@ -479,11 +498,6 @@ function action(type){
     return;
   }
   const mate=players.find(p=>p.team===0&&p!==controlled);
-  if(type==='rebound'){
-    if(!flight&&rebound?.bounces===0&&CourtRules.withinReach(controlled,rebound,true))collectMiss(controlled);
-    return;
-  }
-  if(rebound&&type==='shoot')return;
   if(lob){
     if(type==='dunk')finishLob();
     return;
@@ -503,22 +517,21 @@ function action(type){
     announce('Lob up! Press K or tap Dunk when the meter turns green.');
     return;
   }
-  if(type==='pass'){
-    if(holder===controlled){playSound('pass');holder=mate;controlled=mate;}
-    else controlled=mate;
+  if(holder===controlled){
+    if(type==='pass'||type==='trickpass'){startPass(controlled,mate,type==='trickpass');return;}
+    if(['shoot','dunk','glass'].includes(type))shoot(controlled,type!=='shoot',false,type==='glass');
     return;
   }
-  if(holder===controlled){shoot(controlled,type==='dunk'||type==='glass',false,type==='glass');return;}
-  if(type==='glass')return;
+  if(type==='switch'){controlled=mate;return;}
   if(cooldown>0)return;
-  if(type==='shoot'&&flight?.player.team===1&&flight.t<.30&&distance(controlled,flight.player)<48+controlled.stats[0]*.45){
+  if(type==='block'&&flight?.player.team===1&&flight.t<.30&&distance(controlled,flight.player)<48+controlled.stats[0]*.45){
     cooldown=.6;
     if(Math.random()<.40+controlled.stats[3]*.006){
       startHighlight('block',controlled,flight.player);
       flight=null;holder=controlled;resetShotClock();announce('Blocked! Volt takes possession.');
     } else announce('Heat gets the shot away.');
   }
-  if(type==='dunk'&&holder?.team===1&&distance(controlled,holder)<65){
+  if(type==='steal'&&holder?.team===1&&distance(controlled,holder)<65){
     cooldown=.7;
     if(Math.random()<clamp(.32+(controlled.stats[6]-holder.stats[5])*.013,.12,.75)){
       startHighlight('steal',controlled,holder);
@@ -558,16 +571,17 @@ function update(dt){
     }
     return;
   }
+  const dx=stickAxis.x+Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));
+  const dy=stickAxis.y+Number(keys.has('arrowdown')||keys.has('s'))-Number(keys.has('arrowup')||keys.has('w'));
   if(highlight){
     highlight.t+=dt/(highlight.duration??(highlight.type==='block'?.64:.48));
     if(highlight.t>=1)highlight=null;
-    return;
+    // The camera effect can stay on screen while normal play resumes.
+    if(!inbound&&!flight&&!holder&&!rebound)return;
   }
-  const dx=stickAxis.x+Number(keys.has('arrowright')||keys.has('d'))-Number(keys.has('arrowleft')||keys.has('a'));
-  const dy=stickAxis.y+Number(keys.has('arrowdown')||keys.has('s'))-Number(keys.has('arrowup')||keys.has('w'));
   if(flight?.dunk){
-    if(flight.player.team===1)move(controlled,dx,dy,dt);
-    else{
+    if(flight.player!==controlled)move(controlled,dx,dy,dt);
+    if(flight.player.team===0){
       const guards=players.filter(p=>p.team===1);
       const nearest=distance(guards[0],flight.hoop)<distance(guards[1],flight.hoop)?guards[0]:guards[1];
       seek(nearest,flight.hoop,dt*.74,18);
@@ -609,6 +623,21 @@ function update(dt){
   }
   elapsed+=dt;time=Math.max(0,time-dt);cooldown-=dt;
   if(!controlled.handle)move(controlled,dx,dy,dt);
+  if(passFlight){
+    if(time<=0){passFlight=null;}
+    else if(advanceShotClock(dt)){
+      passFlight=null;startInbound(1,hoops[1]);announce('Shot clock violation. Heat inbounds.');
+      return;
+    }else{
+      const pass=passFlight;
+      const before=pass.t;
+      pass.t+=dt/pass.duration;
+      if(pass.style==='bounce'&&before<.53&&pass.t>=.53)playSound('pass');
+      if(pass.t>=1){holder=pass.receiver;controlled=holder;passFlight=null;playSound('pass');}
+      scoreboard();
+      return;
+    }
+  }
   if(lob){
     lob.t+=dt/1.15;
     const progress=smooth(lob.t/.65);
@@ -860,7 +889,9 @@ function render(){
     const feint=h?Math.sin(2*Math.PI*h.t):0;
     const dribblePose=h?{reach:.65+feint*.65,off:.65-feint*.65,lean:h.lane*feint*.18}:null;
     if(h?.wrap&&h.t>.23&&h.t<.77)drawCrossBall(p);
-    drawBot(court,p,p.x+lunge+(jumper?.dx??0),p.y-leap-jump-boardJump+(jumper?.dy??0),
+    const drawX=p.x+lunge+(jumper?.dx??0),drawY=p.y-leap-jump-boardJump+(jumper?.dy??0);
+    if(p===controlled)fadeScoreOverPlayer(court,drawX,drawY);
+    drawBot(court,p,drawX,drawY,
       .74,jumper?.legs??p.pose,jumper?.face??face,jumper??reaction??dribblePose??(star?swagger:null),defender?beat.type:star?reactions[celebration.kind][1]:null);
     if(p!==controlled){court.fillStyle=color;court.fillRect(p.x-9,p.y+7,18,3);}
   }
@@ -884,6 +915,8 @@ function render(){
       ellipse(x+Math.cos(angle)*radius,y+Math.sin(angle)*radius,4,4,i%2?'#eaff83':'#fff');
     }
 
+  }else if(passFlight){
+    drawPassTrail(passFlight.t,t=>passPoint(passFlight,t));
   }else if(rebound?.z!=null){
     const b=rebound;
     ellipse(b.x,b.y+3,Math.max(5,10-b.z*.07),3,'#25153677');
@@ -905,11 +938,13 @@ function render(){
       },color,2);
       line(g=>g.ellipse(receiver.x,receiver.y,23,9,0,0,Math.PI*2),color,3);
     }
-    basketball(passer.x+(target.x-passer.x)*t,passer.y+(target.y-passer.y)*t-22-Math.sin(Math.PI*t)*31);
+    const point=u=>[passer.x+(target.x-passer.x)*u,passer.y+(target.y-passer.y)*u-22-Math.sin(Math.PI*u)*31];
+    if(inbound.travel===undefined)basketball(...point(t));
+    else drawPassTrail(t,point);
   }else if(lob){
     const t=clamp(lob.t/.88,0,1);
-    basketball(lob.from.x+(lob.target.x-lob.from.x)*t,
-      lob.from.y+(lob.target.y-38-lob.from.y)*t-Math.sin(t*Math.PI)*110);
+    drawPassTrail(t,u=>[lob.from.x+(lob.target.x-lob.from.x)*u,
+      lob.from.y+(lob.target.y-38-lob.from.y)*u-Math.sin(u*Math.PI)*110]);
   }else if(holder){
     const bounce=state==='playing'?Math.abs(Math.sin(elapsed*12))*17:0;
     const h=holder.handle,side=holder.team===0?1:-1,hand=holder.hand||1;
@@ -919,6 +954,7 @@ function render(){
     else basketball(holder.x+side*hand*22,holder.y-9-bounce);
   }
   if(f){
+    if(f.player===controlled)fadeScoreOverPlayer(court,pose.x,pose.y);
     ellipse(pose.x,Math.max(pose.y,f.hoop.y+34),22,8,'#2116339c');
     drawBot(court,f.player,pose.x,pose.y,.84,pose.legs,pose.side,pose,f.t<.72?'slam':'grin');
     if(f.glass&&f.t<.61){
@@ -1035,11 +1071,32 @@ function render(){
     court.restore();
   }
 }
+function passPoint(pass,t){
+  const {from,receiver,style}=pass;
+  const arc=Math.sin(Math.PI*t);
+  let x=from.x+(receiver.x-from.x)*t;
+  let y=from.y+(receiver.y-from.y)*t-30;
+  if(style==='bounce')y+=30*(t<.53?t/.53:(1-t)/.47);
+  else if(style==='hook')y-=62*arc;
+  else if(style==='wrap'){x-=Math.sin(2*Math.PI*t)*22;y-=22*arc;}
+  else y-=13*arc;
+  return [x,y];
+}
+function drawPassTrail(progress,point){
+  for(let i=4;i>=1;i--){
+    const t=progress-i*.038;
+    if(t>0)ellipse(...point(t),9-i,9-i,'rgba(255, 223, 131, '+(.62-i*.1)+')');
+  }
+  const [x,y]=point(clamp(progress,0,1));
+  ellipse(x,y,11,11,'#fff0a7');
+  basketball(x,y);
+}
 function basketball(x,y){
   ellipse(x,y,9,9,'#22182b');ellipse(x,y,7.5,7.5,'#ff9f3f');
   line(g=>{g.moveTo(x-6,y+4);g.quadraticCurveTo(x+1,y+1,x+5,y-5);g.moveTo(x-6,y-4);g.quadraticCurveTo(x,y-2,x+5,y+5);},'#864a36',1.3);
 }
-$('start').onclick=()=>{
+function startPractice(){
+  keys.clear();releaseStick();elapsed=0;
   cpuLevel=cpuLevels[$('difficulty').value]??cpuLevels.pro;
   unlockAudio();playSound('start');
   $('start').blur();state='playing';setup();
@@ -1049,8 +1106,9 @@ $('start').onclick=()=>{
   Object.assign(controlled,{x:594,y:265});
   announce('Shoot for first possession. Press Space or tap Shoot. Make it for Volt ball. Miss and Heat gets it.');
 
-};
-const actions={c:'cross',v:'stepback',b:'euro',r:'rebound',shift:'burst',' ':'shoot',k:'dunk',j:'pass',l:'lob',o:'glass'};
+}
+$('start').onclick=startPractice;
+const actions={g:'trickpass',x:'block',f:'steal',q:'switch',c:'cross',v:'stepback',b:'euro',shift:'burst',' ':'shoot',k:'dunk',j:'pass',l:'lob',o:'glass'};
 const directions=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'];
 window.addEventListener('keydown',event=>{
   if(event.target.closest('input, textarea, select, dialog') || (event.target.closest('button')&&event.key===' '))return;
