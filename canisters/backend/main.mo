@@ -11975,12 +11975,14 @@ persistent actor Gamerholic {
       else if (unique[0] == 14 and unique[1] == 5 and unique[2] == 4 and unique[3] == 3 and unique[4] == 2) { straightHigh := 5 };
     };
     // Group ranks by count.
-    var quad = 0; var trips = 0; var pair1 = 0; var pair2 = 0;
+    var quad = 0; var trips1 = 0; var trips2 = 0; var pair1 = 0; var pair2 = 0;
     var r = 14;
     while (r >= 2) {
       let n = counts[r];
       if (n == 4) { quad := r }
-      else if (n == 3) { trips := r }
+      else if (n == 3) {
+        if (trips1 == 0) { trips1 := r } else if (trips2 == 0) { trips2 := r };
+      }
       else if (n == 2) {
         if (pair1 == 0) { pair1 := r } else if (pair2 == 0) { pair2 := r };
       };
@@ -11991,15 +11993,16 @@ persistent actor Gamerholic {
       let kick = Array.filter<Nat>(ranks, func(x) { x != quad });
       return [7, quad, kick[0], 0, 0, 0];
     };
-    if (trips > 0 and (pair1 > 0 or pair2 > 0)) {
-      let p = if (pair1 > 0) { pair1 } else { pair2 };
-      return [6, trips, p, 0, 0, 0];
+    if (trips1 > 0 and (pair1 > 0 or pair2 > 0 or trips2 > 0)) {
+      // Two trips is a full house: the higher trip plus the lower trip as the pair.
+      let p = if (trips2 > 0) { trips2 } else if (pair1 > 0) { pair1 } else { pair2 };
+      return [6, trips1, p, 0, 0, 0];
     };
     if (flush) { return [5, ranks[0], ranks[1], ranks[2], ranks[3], ranks[4]] };
     if (straightHigh > 0) { return [4, straightHigh, 0, 0, 0, 0] };
-    if (trips > 0) {
-      let kick = Array.filter<Nat>(ranks, func(x) { x != trips });
-      return [3, trips, kick[0], kick[1], 0, 0];
+    if (trips1 > 0) {
+      let kick = Array.filter<Nat>(ranks, func(x) { x != trips1 });
+      return [3, trips1, kick[0], kick[1], 0, 0];
     };
     if (pair1 > 0 and pair2 > 0) {
       let kick = Array.filter<Nat>(ranks, func(x) { x != pair1 and x != pair2 });
