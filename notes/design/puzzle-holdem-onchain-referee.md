@@ -51,7 +51,15 @@ the grace state. A reconnecting client keeps its seat and can resume from the
 on-chain state; no re-buy is needed. If every client leaves, the table waits
 until someone pokes it (a keeper process is the remaining liveness piece).
 
-**Not built yet / production blockers:** multi-table tournament/bracket
+**Bracket tournaments:** a 2/4/8/16-player single-elimination bracket creates
+one free two-seat table per match, records winners from finished tables, creates
+the next round when both feeders are known, and pays the champion from the
+tournament escrow. Tested locally for a 2-player free and a 2-player 3 ICP paid
+bracket (champion claim 89%, platform 10%, vault 1%). Nine-player group play is
+still the single-table FFA, not a bracket.
+
+**Not built yet / production blockers:** full Saloon puzzle art, browser E2E,
+external audit, mainnet deploy, and a real (non-mock) ledger staging run
 orchestration, the paid path exercised against a live ICP ledger (no ledger in
 the local replica), per-action or per-table cycle billing, the full Saloon
 puzzle art (offers are tally pips), commit–reveal, browser end-to-end tests, an

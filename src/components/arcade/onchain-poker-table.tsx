@@ -284,6 +284,9 @@ export default function OnchainPokerTable() {
             <Link href="/arcade/puzzle-poker/">
               <GhButton variant="soft" size="sm">‹ Cabinet</GhButton>
             </Link>
+            <Link href="/arcade/puzzle-poker/tournament">
+              <GhButton variant="soft" size="sm">Bracket</GhButton>
+            </Link>
             <Link href="/arcade/">
               <GhButton variant="ghost" size="sm">Arcade</GhButton>
             </Link>

@@ -12405,4 +12405,322 @@ persistent actor Gamerholic {
     }
   };
 
+
+  // ============================================================================
+  // PUZZLE HOLD'EM — SINGLE-ELIMINATION BRACKET TOURNAMENTS
+  // Each match is a free two-seat PokerTable. Tournament entry sits in a
+  // separate escrow subaccount; the champion claims the pot once.
+  // ============================================================================
+
+  type PokerTournamentId = Text;
+  type PokerBracketMatch = {
+    round : Nat;
+    slot : Nat;
+    tableId : Text;
+    a : ?Principal;
+    b : ?Principal;
+    winner : ?Principal;
+  };
+  type PokerTournament = {
+    id : PokerTournamentId;
+    creator : Principal;
+    maxPlayers : Nat;
+    rounds : Nat;
+    entryFee : Nat;
+    players : [Principal];
+    status : Nat; // 0 open, 1 running, 2 complete, 4 cancelled
+    bracket : [PokerBracketMatch];
+    champion : ?Principal;
+    createdAt : Nat64;
+    startedAt : Nat64;
+  };
+
+  var pokerTournaments : [(PokerTournamentId, PokerTournament)] = [];
+  var pokerTournamentCounter : Nat = 0;
+
+  private func pokerTournamentGet(id : Text) : ?PokerTournament {
+    for ((k, v) in pokerTournaments.vals()) { if (k == id) { return ?v } };
+    null
+  };
+  private func pokerTournamentPut(t : PokerTournament) {
+    var out : [(Text, PokerTournament)] = [];
+    var found = false;
+    for ((k, v) in pokerTournaments.vals()) {
+      if (k == t.id) { found := true; out := Array.append(out, [(k, t)]) }
+      else { out := Array.append(out, [(k, v)]) };
+    };
+    if (not found) { out := Array.append(out, [(t.id, t)]) };
+    pokerTournaments := out;
+  };
+  private func pokerRounds(max : Nat) : Nat {
+    var n = max; var r = 0;
+    while (n > 1) { n := n / 2; r += 1 };
+    r
+  };
+  private func pokerMatchAt(bracket : [PokerBracketMatch], round : Nat, slot : Nat) : ?PokerBracketMatch {
+    for (m in bracket.vals()) { if (m.round == round and m.slot == slot) { return ?m } };
+    null
+  };
+  private func pokerMatchSet(bracket : [PokerBracketMatch], m : PokerBracketMatch) : [PokerBracketMatch] {
+    Array.map<PokerBracketMatch, PokerBracketMatch>(bracket, func(x) {
+      if (x.round == m.round and x.slot == m.slot) { m } else { x }
+    })
+  };
+  private func pokerNewMatchTable(tid : Text, m : PokerBracketMatch, a : Principal, b : Principal) : Text {
+    let tableId = "ptable-" # tid # "-" # Nat.toText(m.round) # "-" # Nat.toText(m.slot);
+    let now = pokerNow();
+    let t : PokerTable = {
+      id = tableId;
+      creator = a;
+      maxPlayers = 2;
+      entryFee = 0;
+      players = [a, b];
+      funded = [true, true];
+      stacks = [POKER_START_STACK, POKER_START_STACK];
+      holes = [[], []];
+      board = [];
+      deck = [];
+      offer = [];
+      phase = "ready";
+      actingSeat = (null : ?Nat8);
+      button = 0;
+      handNo = 0;
+      pot = 0;
+      committed = [0, 0];
+      totalCommitted = [0, 0];
+      currentBet = 0;
+      lastRaise = 0;
+      acted = [false, false];
+      folded = [false, false];
+      allIn = [false, false];
+      deadline = (0 : Nat64);
+      status = 1;
+      winner = (null : ?Nat8);
+      pickOrder = [];
+      picksDone = 0;
+      picksNeeded = 0;
+      transcript = ["tournament " # tid # " match " # Nat.toText(m.round) # "." # Nat.toText(m.slot)];
+      seedReveal = "";
+      blindBaseSb = POKER_SB;
+      blindBaseBb = POKER_BB;
+      blindIntervalNs = 300_000_000_000;
+      blindGrowthBps = 12_500;
+      blindStartedAt = 0;
+      lastSeen = [now, now];
+      graceUsed = [false, false];
+    };
+    pokerPut(t);
+    tableId
+  };
+
+  public shared({ caller }) func createPokerTournament(maxPlayers : Nat, entryFee : Nat) : async Text {
+    if (maxPlayers != 2 and maxPlayers != 4 and maxPlayers != 8 and maxPlayers != 16) {
+      return "Error: bracket size must be 2, 4, 8 or 16";
+    };
+    pokerTournamentCounter += 1;
+    let id = "ptour-" # Nat.toText(Int.abs(Time.now())) # "-" # Nat.toText(pokerTournamentCounter);
+    if (entryFee > 0) {
+      let funded = await pokerDebitEntry(id, caller, entryFee);
+      if (not funded) { return "Error: buy-in debit failed — deposit ICP to your play subaccount first" };
+    };
+    let t : PokerTournament = {
+      id = id;
+      creator = caller;
+      maxPlayers = maxPlayers;
+      rounds = pokerRounds(maxPlayers);
+      entryFee = entryFee;
+      players = [caller];
+      status = 0;
+      bracket = [];
+      champion = (null : ?Principal);
+      createdAt = pokerNow();
+      startedAt = 0;
+    };
+    pokerTournamentPut(t);
+    id
+  };
+
+  public shared({ caller }) func joinPokerTournament(id : Text) : async Bool {
+    switch (pokerTournamentGet(id)) {
+      case null { false };
+      case (?t) {
+        if (t.status != 0 or t.players.size() >= t.maxPlayers) { return false };
+        for (p in t.players.vals()) { if (Principal.equal(p, caller)) { return false } };
+        if (t.entryFee > 0) {
+          let funded = await pokerDebitEntry(id, caller, t.entryFee);
+          if (not funded) { return false };
+        };
+        pokerTournamentPut({ t with players = Array.append<Principal>(t.players, [caller]) });
+        true
+      }
+    }
+  };
+
+  public shared({ caller }) func startPokerTournament(id : Text) : async Bool {
+    switch (pokerTournamentGet(id)) {
+      case null { false };
+      case (?t) {
+        if (t.status != 0 or t.players.size() != t.maxPlayers) { return false };
+        if (not Principal.equal(t.creator, caller)) {
+          var isPlayer = false;
+          for (p in t.players.vals()) { if (Principal.equal(p, caller)) { isPlayer := true } };
+          if (not isPlayer) { return false };
+        };
+        // Empty bracket placeholders for every round.
+        var bracket : [PokerBracketMatch] = [];
+        let rounds = pokerRounds(t.maxPlayers);
+        var round = 1;
+        var slots = t.maxPlayers / 2;
+        while (round <= rounds) {
+          var slot = 0;
+          while (slot < slots) {
+            bracket := Array.append<PokerBracketMatch>(bracket, [{ round; slot; tableId = ""; a = null; b = null; winner = null }]);
+            slot += 1;
+          };
+          slots := slots / 2;
+          round += 1;
+        };
+        // Round 1: create a table per pair.
+        var i = 0;
+        while (i < t.maxPlayers / 2) {
+          let a = t.players[i * 2];
+          let b = t.players[i * 2 + 1];
+          let m0 : PokerBracketMatch = { round = 1; slot = i; tableId = ""; a = ?a; b = ?b; winner = null };
+          let tableId = pokerNewMatchTable(id, m0, a, b);
+          bracket := pokerMatchSet(bracket, { m0 with tableId = tableId });
+          i += 1;
+        };
+        pokerTournamentPut({ t with status = 1; bracket = bracket; startedAt = pokerNow() });
+        true
+      }
+    }
+  };
+
+  /// Permissionless: read finished match tables and advance winners. Creates
+  /// the next-round table once both feeders are known.
+  public shared({ caller }) func advancePokerTournament(id : Text) : async Bool {
+    ignore caller;
+    switch (pokerTournamentGet(id)) {
+      case null { false };
+      case (?t) {
+        if (t.status != 1) { return false };
+        var bracket = t.bracket;
+        var changed = false;
+        // Record winners for finished matches.
+        for (m in t.bracket.vals()) {
+          if (m.tableId != "" and m.winner == null) {
+            switch (pokerGet(m.tableId)) {
+              case (?table) {
+                if (table.status == 2) {
+                  var wSeat = 0;
+                  var ai = 0;
+                  while (ai < table.maxPlayers) { if (pokerActive(table, ai)) { wSeat := ai }; ai += 1 };
+                  let wp = table.players[wSeat];
+                  bracket := pokerMatchSet(bracket, { m with winner = ?wp });
+                  changed := true;
+                }
+              };
+              case null {};
+            };
+          }
+        };
+        // Propagate winners into the next round, creating a table when ready.
+        for (m in bracket.vals()) {
+          switch (m.winner) {
+            case (?wp) {
+              if (m.round < t.rounds) {
+                let nextSlot = m.slot / 2;
+                switch (pokerMatchAt(bracket, m.round + 1, nextSlot)) {
+                  case (?next) {
+                    var n = next;
+                    if (m.slot % 2 == 0) { n := { n with a = ?wp } } else { n := { n with b = ?wp } };
+                    bracket := pokerMatchSet(bracket, n);
+                    switch (n.a, n.b) {
+                      case (?a, ?b) {
+                        if (n.tableId == "") {
+                          let tableId = pokerNewMatchTable(id, n, a, b);
+                          bracket := pokerMatchSet(bracket, { n with tableId = tableId });
+                          changed := true;
+                        }
+                      };
+                      case _ {};
+                    };
+                  };
+                  case null {};
+                };
+              };
+            };
+            case null {};
+          };
+        };
+        // Champion when the final has a winner.
+        var champion : ?Principal = t.champion;
+        var done = false;
+        switch (pokerMatchAt(bracket, t.rounds, 0)) {
+          case (?final) { switch (final.winner) { case (?wp) { champion := ?wp; done := true }; case null {} } };
+          case null {};
+        };
+        pokerTournamentPut({ t with bracket = bracket; champion = champion; status = if (done) { 2 } else { 1 } });
+        true
+      }
+    }
+  };
+
+  public query func getPokerTournament(id : Text) : async ?{
+    id : Text; creator : Principal; maxPlayers : Nat; rounds : Nat; entryFee : Nat;
+    players : [Principal]; status : Nat; champion : ?Principal;
+    bracket : [{ round : Nat; slot : Nat; tableId : Text; a : ?Principal; b : ?Principal; winner : ?Principal }];
+  } {
+    switch (pokerTournamentGet(id)) {
+      case null { null };
+      case (?t) { ?{ id = t.id; creator = t.creator; maxPlayers = t.maxPlayers; rounds = t.rounds; entryFee = t.entryFee; players = t.players; status = t.status; champion = t.champion; bracket = t.bracket } }
+    }
+  };
+
+  public shared({ caller }) func claimPokerTournamentPrize(id : Text) : async { ok : Bool; err : Text } {
+    let key = "ptour:" # id;
+    if (isPayoutDone(key)) { return { ok = false; err = "Already paid out" } };
+    switch (pokerTournamentGet(id)) {
+      case null { { ok = false; err = "Tournament not found" } };
+      case (?t) {
+        if (t.status != 2) { return { ok = false; err = "Tournament is not complete" } };
+        let champion = switch (t.champion) { case (?p) { p }; case null { return { ok = false; err = "No champion" } } };
+        if (not Principal.equal(caller, champion) and not isAdminCaller(caller)) {
+          return { ok = false; err = "Unauthorized — only the champion may claim" };
+        };
+        if (t.entryFee == 0) { markPayoutDone(key); return { ok = true; err = "" } };
+        let sub = subaccountForChallenge(id);
+        let ledger = icrc1LedgerActor();
+        let balance = await ledger.icrc1_balance_of({ owner = Principal.fromActor(Gamerholic); subaccount = ?sub });
+        if (balance <= 50_000) { return { ok = false; err = "Insufficient tournament escrow" } };
+        let r = await distributeEscrowNative(sub, key, balance, champion, null, null, headsUpPlatformFeeBps);
+        if (r.ok) { markPayoutDone(key) };
+        { ok = r.ok; err = r.err }
+      }
+    }
+  };
+
+  public shared({ caller }) func cancelPokerTournament(id : Text) : async Bool {
+    let key = "ptour:" # id;
+    if (isPayoutDone(key)) { return false };
+    switch (pokerTournamentGet(id)) {
+      case null { false };
+      case (?t) {
+        if (not Principal.equal(t.creator, caller) or t.status != 0) { return false };
+        if (t.entryFee > 0) {
+          let sub = subaccountForChallenge(id);
+          let ledger = icrc1LedgerActor();
+          let balance = await ledger.icrc1_balance_of({ owner = Principal.fromActor(Gamerholic); subaccount = ?sub });
+          ignore balance;
+          for (p in t.players.vals()) {
+            ignore await payUserPlaySub(sub, p, t.entryFee, "Poker tournament refund");
+          };
+        };
+        markPayoutDone(key);
+        pokerTournamentPut({ t with status = 4 });
+        true
+      }
+    }
+  };
+
 }

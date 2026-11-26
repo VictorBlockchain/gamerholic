@@ -289,6 +289,26 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     note: I.Text,
     resolved: I.Bool,
   });
+  const PokerBracketMatch = I.Record({
+    round: I.Nat,
+    slot: I.Nat,
+    tableId: I.Text,
+    a: I.Opt(I.Principal),
+    b: I.Opt(I.Principal),
+    winner: I.Opt(I.Principal),
+  });
+  const PokerTournamentView = I.Record({
+    id: I.Text,
+    creator: I.Principal,
+    maxPlayers: I.Nat,
+    rounds: I.Nat,
+    entryFee: I.Nat,
+    players: I.Vec(I.Principal),
+    status: I.Nat,
+    champion: I.Opt(I.Principal),
+    bracket: I.Vec(PokerBracketMatch),
+  });
+
   const PokerTableSummary = I.Record({
     id: I.Text,
     players: I.Vec(I.Principal),
@@ -980,6 +1000,18 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     ),
     get_linked_afta_principal: I.Func([], [I.Opt(I.Text)], ["query"]),
     get_ownership_principals: I.Func([], [I.Vec(I.Text)], ["query"]),
+    createPokerTournament: I.Func([I.Nat, I.Nat], [I.Text], []),
+    joinPokerTournament: I.Func([I.Text], [I.Bool], []),
+    startPokerTournament: I.Func([I.Text], [I.Bool], []),
+    advancePokerTournament: I.Func([I.Text], [I.Bool], []),
+    getPokerTournament: I.Func([I.Text], [I.Opt(PokerTournamentView)], ["query"]),
+    claimPokerTournamentPrize: I.Func(
+      [I.Text],
+      [I.Record({ ok: I.Bool, err: I.Text })],
+      [],
+    ),
+    cancelPokerTournament: I.Func([I.Text], [I.Bool], []),
+
     createPokerTable: I.Func([I.Nat, I.Nat], [I.Text], []),
     joinPokerTable: I.Func([I.Text], [I.Bool], []),
     startPokerHand: I.Func([I.Text], [I.Bool], []),
