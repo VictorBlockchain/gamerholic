@@ -19,11 +19,17 @@
     },
     "gh_assets": {
       "type": "assets",
-      "source": ["out"],
+      "source": [
+        "out"
+      ],
       "declarations": {
         "output": "src/declarations/gh_assets",
         "node_compatibility": true
       }
+    },
+    "mockledger": {
+      "type": "motoko",
+      "main": "canisters/mockledger/main.mo"
     }
   },
   "networks": {
@@ -33,7 +39,9 @@
     },
     "ic": {
       "type": "persistent",
-      "providers": ["https://icp0.io"]
+      "providers": [
+        "https://icp0.io"
+      ]
     }
   },
   "defaults": {

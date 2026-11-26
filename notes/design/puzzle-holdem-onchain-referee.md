@@ -35,6 +35,14 @@ stacks and a run-out to a 10,000/0 match, a third principal receiving `null`
 views, and a one-shot winner claim. The action clock is 5 minutes in the
 prototype.
 
+**Paid staging:** a local mock ICP ledger (`canisters/mockledger`) was used to
+exercise the 3 ICP buy-in/6 ICP pot path end to end: create/join debited each
+play subaccount, the winner claimed once, the winner received 89%, the platform
+10% and the vault 1%, and a second claim returned "Already paid out". The
+ledger principal is now admin-only, and the legacy admin setters are bound to
+`msg.caller` as well as the admin address text (a spoofed admin address is
+rejected).
+
 **Presence model:** the canister cannot see WebSocket disconnects. Clients send
 `checkInPokerTable` every 20 s (and on tab focus); a seat is offline after 45 s
 of silence. If an offline seat is on the clock, `claimPokerTimeout` grants one

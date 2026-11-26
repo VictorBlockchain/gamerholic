@@ -1626,14 +1626,16 @@ persistent actor Gamerholic {
     icpLedgerPrincipal
   };
 
-  public func setIcpLedgerPrincipal(p : Principal) : async Bool {
+  public shared({ caller }) func setIcpLedgerPrincipal(p : Principal) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
     icpLedgerPrincipal := p;
     supportedTokens.put("ICP", { name = "Internet Computer"; symbol = "ICP"; decimals = 8; ledger = p; fee = 10_000 });
     true
   };
 
   // Set WICP ledger principal (primary currency)
-  public func setWicpLedgerPrincipal(p : Principal) : async Bool {
+  public shared({ caller }) func setWicpLedgerPrincipal(p : Principal) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
     supportedTokens.put("WICP", { name = "Wrapped ICP"; symbol = "WICP"; decimals = 8; ledger = p; fee = 10_000 });
     true
   };
@@ -3712,7 +3714,7 @@ persistent actor Gamerholic {
   };
   
   // Token management functions
-  public func addSupportedToken(
+  public shared({ caller = msgCaller }) func addSupportedToken(
     caller : Address,
     tokenId : Text,
     name : Text,
@@ -3722,16 +3724,16 @@ persistent actor Gamerholic {
     fee : Nat
   ) : async Bool {
     // Only admin can add new tokens
-    if (hasAdminFlag(caller)) {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
       let ledgerPrincipal = Principal.fromText(ledgerCanister);
       supportedTokens.put(tokenId, { name = name; symbol = symbol; decimals = decimals; ledger = ledgerPrincipal; fee = fee });
       true
     } else { false }
   };
   
-  public func removeSupportedToken(caller : Address, tokenId : Text) : async Bool {
+  public shared({ caller = msgCaller }) func removeSupportedToken(caller : Address, tokenId : Text) : async Bool {
     // Only admin can remove tokens
-    if (hasAdminFlag(caller)) {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         supportedTokens.delete(tokenId);
         true
       } else { false }
@@ -4105,8 +4107,8 @@ persistent actor Gamerholic {
   };
 
   /// Legacy: sets tournament platform rate as whole %. Also updates tournamentPlatformFeeBps.
-  public func setPlatformFeeRate(caller : Address, r : Nat) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setPlatformFeeRate(caller : Address, r : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (r > 20) { return false };
         platformFeeRate := r;
         tournamentPlatformFeeBps := r * 100;
@@ -4115,8 +4117,8 @@ persistent actor Gamerholic {
   };
 
   /// Admin: heads-up (1v1) platform fee in bps of pot. Cap 2000 (20%). Default 1000 = 10%.
-  public func setHeadsUpPlatformFeeBps(caller : Address, bps : Nat) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setHeadsUpPlatformFeeBps(caller : Address, bps : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (bps > 2000) { return false };
         headsUpPlatformFeeBps := bps;
         true
@@ -4125,8 +4127,8 @@ persistent actor Gamerholic {
 
   /// Admin: tournament/room platform fee in bps of pot. Cap 2000 (20%). Default 500 = 5%.
   /// Keeps legacy platformFeeRate in sync (bps / 100, truncated).
-  public func setTournamentPlatformFeeBps(caller : Address, bps : Nat) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setTournamentPlatformFeeBps(caller : Address, bps : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (bps > 2000) { return false };
         tournamentPlatformFeeBps := bps;
         platformFeeRate := bps / 100;
@@ -4135,8 +4137,8 @@ persistent actor Gamerholic {
   };
 
   /// Admin sets arcade platform cut (basis points of play fee). Cap 2000 (20%).
-  public func setArcadePlatformFeeBps(caller : Address, bps : Nat) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setArcadePlatformFeeBps(caller : Address, bps : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (bps > 2000) { return false };
         arcadePlatformFeeBps := bps;
         true
@@ -4145,8 +4147,8 @@ persistent actor Gamerholic {
 
   /// Admin sets flat ICP fee (e8s) charged when a creator submits a cabinet for testing.
   /// Cap 10 ICP (1_000_000_000 e8s). Set 0 to allow free submissions.
-  public func setArcadeSubmitFeeE8s(caller : Address, e8s : Nat) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setArcadeSubmitFeeE8s(caller : Address, e8s : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (e8s > 1_000_000_000) { return false };
         arcadeSubmitFeeE8s := e8s;
         true
@@ -4155,8 +4157,8 @@ persistent actor Gamerholic {
 
   /// Admin sets the paid-insert price in USD micros (1_000_000 = $1.00).
   /// Cap $10. 0 pauses paid inserts without clearing the ICP/USD rate.
-  public func setArcadeInsertUsdMicros(caller : Address, usdMicros : Nat) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setArcadeInsertUsdMicros(caller : Address, usdMicros : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (usdMicros > 10_000_000) { return false };
         arcadeInsertUsdMicros := usdMicros;
         true
@@ -4165,8 +4167,8 @@ persistent actor Gamerholic {
 
   /// Admin sets the CBL player collection: a Dexsta Lead Label name (or its
   /// numeric id as text). Empty switches the cabinet to demo mode.
-  public func setCblPlayerLabel(caller : Address, name : Text) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setCblPlayerLabel(caller : Address, name : Text) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (Text.size(name) > 64) { return false };
         cblPlayerLabel := name;
         true
@@ -4176,8 +4178,8 @@ persistent actor Gamerholic {
   /// Admin sets the ICP/USD reference rate in micros (USD per 1 ICP).
   /// Bounds $0.001–$1,000 so a fat-fingered rate cannot mint a 0-fee or 1,000-ICP insert.
   /// 0 pauses paid inserts.
-  public func setArcadeIcpUsdMicros(caller : Address, icpUsdMicros : Nat) : async Bool {
-    if (hasAdminFlag(caller)) {
+  public shared({ caller = msgCaller }) func setArcadeIcpUsdMicros(caller : Address, icpUsdMicros : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
         if (icpUsdMicros != 0
             and (icpUsdMicros < 1_000 or icpUsdMicros > 1_000_000_000)) {
           return false
@@ -4189,12 +4191,12 @@ persistent actor Gamerholic {
 
   /// Admin-only: Dexsta XFT id for platform fee bag split. 0 clears bag (100% platform wallet).
   /// When > 0, resolves bag via bag_factory.getBag and caches principal; 50% of platform fees go to bag.
-  public func setPlatformXftId(caller : Address, xftId : Nat) : async {
+  public shared({ caller = msgCaller }) func setPlatformXftId(caller : Address, xftId : Nat) : async {
     ok : Bool;
     err : Text;
     bag : Text;
   } {
-    if (not hasAdminFlag(caller)) {
+    if (not (hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
       return { ok = false; err = "Admin only"; bag = "" };
     };
     if (xftId == 0) {
@@ -4220,11 +4222,11 @@ persistent actor Gamerholic {
     }
   };
 
-  public func setMinimumEntryFee(caller : Address, f : Nat) : async Bool {
-    if (hasAdminFlag(caller)) { minimumEntryFee := f; true } else { false }
+  public shared({ caller = msgCaller }) func setMinimumEntryFee(caller : Address, f : Nat) : async Bool {
+    if ((hasAdminFlag(caller) and isAdminCaller(msgCaller))) { minimumEntryFee := f; true } else { false }
   };
-  public func setFeeRecipient(caller : Address, a : Address) : async Bool {
-    if (not hasAdminFlag(caller)) { return false };
+  public shared({ caller = msgCaller }) func setFeeRecipient(caller : Address, a : Address) : async Bool {
+    if (not (hasAdminFlag(caller) and isAdminCaller(msgCaller))) { return false };
     let t = Text.trim(a, #text " ");
     if (Text.size(t) == 0) { return false };
     try {
@@ -4241,11 +4243,11 @@ persistent actor Gamerholic {
   };
 
   /// Admin: set platform ICP payout principal (must be valid principal text).
-  public func setPlatformFeePrincipal(caller : Address, principalText : Text) : async {
+  public shared({ caller = msgCaller }) func setPlatformFeePrincipal(caller : Address, principalText : Text) : async {
     ok : Bool;
     err : Text;
   } {
-    if (not hasAdminFlag(caller)) {
+    if (not (hasAdminFlag(caller) and isAdminCaller(msgCaller))) {
       return { ok = false; err = "Admin only" };
     };
     let t = Text.trim(principalText, #text " ");
