@@ -226,3 +226,86 @@ this game for a wagered mode.
 
 The first phase is the one to build next; it answers the "can the canister deal
 and validate a pick" question with real code before porting the whole engine.
+
+---
+
+## 12. Database-backed alternative
+
+A database is **storage, not an authority**. Storing the table in Postgres or
+Supabase does not by itself make the game fair; the rules still have to run in a
+server that validates actions and decides what each player may see. The useful
+architecture is:
+
+```
+clients ── WebSocket ──> authoritative game service ──> Postgres/Supabase
+                              │
+                              └── referee principal / result report ──> canister escrow
+```
+
+- The **service** owns the deck, turn order, timers and validation. It can run
+  the moving rail at 30 Hz and accept a pick at a server timestamp, so the
+  current reflex feel can be preserved.
+- The **database** persists tables, hands, actions, deadlines, results and
+  audit events; it lets the service restart/reconnect without losing a hand.
+- The **canister** holds buy-ins and pays out. The service reports the result as
+  a registered referee principal (or the canister accepts a result only after a
+  challenge window); it should not hold the pot.
+- Clients never write game state directly. If Supabase RLS lets a client write
+  `hands` or `seats`, that client can cheat. All writes go through the service;
+  the DB is service-role only.
+
+### What this buys
+
+| Property | DB-backed service | Canister dealer |
+| --- | --- | --- |
+| Real-time rail / reflex | Yes (server can simulate) | No (turn-based offer) |
+| Latency per action | Milliseconds | ~1–2 s update call |
+| Cards visible to other players | No (per-player views) | No (caller-scoped queries) |
+| Cards visible to infrastructure | Service/DB admins, cloud provider | Subnet node providers, operator |
+| Cost per action | DB + server | Cycles |
+| Settlement trust | Service/operator | Canister rules |
+| Audit | Event log; optional on-chain commitments | On-chain state |
+
+A DB server can also encrypt hole cards at rest and keep them out of logs, but
+the service must decrypt them to deal and evaluate, so the operator/cloud admin
+is still in the trust set. That is the same class of trust as a casino's dealer,
+not cryptographic privacy.
+
+### Settlement and audit
+
+- Keep the money on-chain: buy-in debits to a table escrow; the service reports
+  the winner; the canister pays. A compromised service key can misreport a
+  result, so use a dedicated referee principal, caps, monitoring, and an admin
+  pause/refund path.
+- Anchor each hand's deck commitment and transcript hash on-chain (or in a
+  public append-only log). The service reveals the deck at showdown; anyone can
+  verify the commitment and replay the transcript. This does not make the
+  service trustless, but it makes cheating detectable and disputes evidence-based.
+- If the service disappears, the canister still holds the escrow; an admin
+  timeout/refund path returns funds. The DB is not the money authority.
+
+### Timers and abandonment
+
+The service owns deadlines: `setTimeout` plus a persisted `deadline_at`, and a
+worker that auto-folds or auto-picks expired turns. Reconnect reads the latest
+view. A player who leaves is folded by the service, not blocked on a
+confirmation. This is the CBL court pattern.
+
+### Risks
+
+- Service compromise or a leaked referee key can forge results.
+- DB compromise exposes hands (encrypt at rest, restrict access, rotate keys).
+- Operational complexity: WebSocket scaling, reconnect, idempotency, worker
+  leases, migrations.
+- It is not trustless; players trust the operator. That is acceptable for a
+  platform-run game, not for a "provably fair" claim.
+
+### Recommendation
+
+For a paid Puzzle Hold'em that keeps the current real-time rail, the DB-backed
+service is the best fit: it preserves gameplay, keeps hands off-chain, and is
+far cheaper/faster than per-action canister calls. Use the canister for escrow,
+payout and an on-chain commitment/audit trail, with a registered referee
+principal reporting results. Choose the canister dealer only if you are willing
+to make card selection turn-based and accept node-provider visibility. Choose
+mental poker only if trustless privacy is a hard requirement.
