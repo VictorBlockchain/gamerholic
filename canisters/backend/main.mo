@@ -11584,7 +11584,10 @@ persistent actor Gamerholic {
     };
     let bothAllIn = t.allIn[0] and t.allIn[1];
     let settled = t.acted[0] and t.acted[1] and t.committed[0] == t.committed[1];
-    if (not bothAllIn and not settled) { return t };
+    // A call of a short all-in leaves the totals unequal; the excess is
+    // refunded at showdown, but the betting round is over.
+    let allInSettled = (t.allIn[0] or t.allIn[1]) and t.acted[0] and t.acted[1];
+    if (not bothAllIn and not settled and not allInSettled) { return t };
     switch (t.phase) {
       case "preflop" { pokerStartStreet(t, "pickingFlop", 3) };
       case "flop" { pokerStartStreet(t, "pickingTurn", 1) };
@@ -11671,12 +11674,9 @@ persistent actor Gamerholic {
   private func pokerApplyBet(t : PokerTable, seat : Nat8, kind : Text, amount : Nat) : PokerTable {
     let s = Nat8.toNat(seat);
     let toCall = if (t.currentBet > t.committed[s]) { t.currentBet - t.committed[s] } else { 0 };
-    // Cap a bet to what the opponent can actually match, so there are never
-    // unmatched chips to return. Both players' maximum total contribution.
-    let opp = 1 - s;
-    let ownMax = t.committed[s] + t.stacks[s];
-    let oppMax = t.totalCommitted[opp] + t.stacks[opp];
-    let maxTo = if (ownMax < oppMax) { ownMax } else { oppMax };
+    // Standard poker: a player may bet their whole stack. If the opponent can
+    // only call for less, the unmatched excess is returned at showdown.
+    let maxTo = t.committed[s] + t.stacks[s];
     var next = t;
     if (kind == "fold") {
       var folded = t.folded;

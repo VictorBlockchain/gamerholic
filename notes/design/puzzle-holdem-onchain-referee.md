@@ -19,7 +19,7 @@ The canister now owns a free heads-up table:
 | Opaque full-deck offer with tally puzzles (no card id in the view) | `pokerMakeOffer`, `getPokerTableView` |
 | Hole/board picks, turn order, 5-minute prototype clock | `submitPokerPick`, `claimPokerTimeout` |
 | Preflop/flop/turn/river betting, fold/check/call/bet/raise/all-in | `submitPokerBet` |
-| Match-capped bets, so there are no unmatched chips | `pokerApplyBet` |
+| Standard all-in; unmatched excess is returned at showdown | `pokerApplyBet`, `pokerEndHand` |
 | All-in run-out: board picks continue, betting is skipped | `pokerApplyPick`, `pokerAdvance` |
 | 7-card evaluator, split pots | `pokerBest`, `pokerEval5`, `pokerEndHand` |
 | Arbitrary ICP buy-in per player; match payout only when one player owns all chips | `createPokerTable`, `joinPokerTable`, `claimPokerTablePrize` |
