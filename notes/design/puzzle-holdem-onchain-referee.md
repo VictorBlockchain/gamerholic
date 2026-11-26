@@ -1,7 +1,34 @@
 # Puzzle Hold'em — on-chain referee design
 
-**Status:** design note, not implemented. This is the canister-dealer path that
-would replace host-reported results and player confirmations.
+**Status:** phase 1 implemented in `gh_backend` (free heads-up tables). This is
+the canister-dealer path that replaces host-reported results and player
+confirmations. See "Phase 1 implementation" below for what is and is not live.
+
+---
+
+## 0.1 Phase 1 implementation
+
+The canister now owns a free heads-up table:
+
+| Piece | Where |
+| --- | --- |
+| Table / seat / hand state | `canisters/backend/main.mo`, `PokerTable` |
+| `raw_rand` shuffle, Fisher–Yates with `Random.Finite` | `pokerShuffle`, `pokerBegin` |
+| Opaque 12-card offer with tally puzzles (no card id in the view) | `pokerMakeOffer`, `getPokerTableView` |
+| Hole/board picks, turn order, 30 s–5 min clock | `submitPokerPick`, `claimPokerTimeout` |
+| Preflop/flop/turn/river betting, fold/call/check/raise | `submitPokerBet` |
+| 7-card evaluator, split pots, unmatched-bet refund | `pokerBest`, `pokerEval5`, `pokerEndHand` |
+| Seat-scoped views; opponent holes only at showdown | `getPokerTableView` |
+| Client page | `/arcade/puzzle-poker/onchain` |
+
+Tested on a local replica with two identities: two complete hands, a fold, seat
+privacy for a third principal, and a canister-computed winner. The action clock
+is 5 minutes in the prototype.
+
+**Not built yet:** paid buy-in/escrow (tables are free), per-action or per-table
+cycle billing, all-in run-out (raises are capped one chip below stack), the full
+puzzle art (offers are tally pips), commit–reveal, and browser end-to-end tests.
+The design below is the target for those pieces.
 
 ---
 
