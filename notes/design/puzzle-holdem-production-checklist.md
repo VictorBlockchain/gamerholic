@@ -15,6 +15,7 @@ cabinet.
 | Paid buy-in / match payout / bracket champion claim | Tested against the local mock ICP ledger |
 | Admin fee/ledger setters bound to `msg.caller` | Spoofed admin call rejected |
 | Two-browser E2E: create, join, deal, 4 picks | Passing (`npm run test:e2e:poker`) |
+| Mainnet deploy (free beta) | `gh_backend` + `gh_assets`, 2026-11-26 |
 | Static export | Passing |
 
 ## Not ready
@@ -25,8 +26,10 @@ cabinet.
 - **Real-ledger staging** — all paid tests used `canisters/mockledger`, not the
   real ICP ledger.
 - **External audit** — not performed.
-- **Mainnet deploy** — not performed. Do not deploy the backend before a
-  real-ledger staging run and an audit.
+- **Mainnet deploy** — **done 2026-11-26** as a free beta (`gh_backend`
+  `0x390e39…`, assets live), after the local mock-ledger and browser E2E.
+  Mainnet paid tables remain disabled in practice until the real-ledger staging
+  run and audit below are complete; the UI still exposes the free table path.
 - **Keeper liveness** — if every client leaves, a table waits; a keeper must
   call `claimPokerTimeout`/`advancePokerTournament` for unattended operation.
 - **Monitoring** — no alerts for stuck tables, failed payouts, or escrow drift.

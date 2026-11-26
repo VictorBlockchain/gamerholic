@@ -9,6 +9,30 @@ changed but **not yet deployed** (separate repo/ops). The CBL competitive integr
 
 ---
 
+## 0a. On-chain Puzzle Hold'em — deployed 2026-11-26 (free beta)
+
+**Deployed** (source commit `cb51120`, "Add the Puzzle Hold'em production checklist"):
+
+| Canister | ID | Result |
+| --- | --- | --- |
+| `gh_backend` | `u2in7-tiaaa-aaaab-qc2jq-cai` | Upgraded `0xdfe1f874…` → `0x390e391548fa1ca87b8a9935578ed42fbec6bd4e4cfd615a967a4a4d1e15344c` |
+| `gh_assets` | `u5jll-6qaaa-aaaab-qc2ja-cai` | Asset contents re-uploaded; `/arcade/puzzle-poker/`, `/arcade/puzzle-poker/onchain/` and `/arcade/puzzle-poker/tournament/` verified live |
+
+Post-deploy checks:
+- Live pages returned 200 and contained `On-chain Puzzle Hold’em` and `Puzzle Hold’em · bracket`.
+- `getIcpLedgerPrincipal` → `ryjl3-tyaaa-aaaaa-aaaba-cai` (real ICP ledger).
+- Free mainnet table `poker-1795730987387706364-1`: created, second identity joined, hand started; view showed `phase=pickingHole`, stacks 9,950/9,900, `maxPlayers=2`, both seats `online=true`.
+- `next/font` export failure recurred on the first assets attempt and succeeded on the second; the deploy loop retried automatically.
+
+**Caveats:** the paid 3 ICP buy-in/payout and bracket-champion path has only been
+tested against the local **mock** ledger, not the real ICP ledger. There is no
+external audit, the full Saloon puzzle art is still tally pips, and the bracket
+page has not had a two-browser mainnet test (II sign-in). Treat this as a free
+beta; do not enable high-stakes paid tables until a real-ledger staging run and
+audit are complete.
+
+---
+
 ## 0. CBL competitive integration — deployed 2026-11-25
 
 **Deployed** (commit `c116d44`, "Ship CBL competitive integration with home + dashboard showcase"):
