@@ -364,3 +364,18 @@ payout and an on-chain commitment/audit trail, with a registered referee
 principal reporting results. Choose the canister dealer only if you are willing
 to make card selection turn-based and accept node-provider visibility. Choose
 mental poker only if trustless privacy is a hard requirement.
+
+---
+
+## 15. Privacy decision (v1)
+
+For the platform-operated version, the canister is trusted with the deck. Views
+are caller-scoped, so other players cannot read a seat's hole cards through the
+API; subnet node providers and the operator can read live canister memory. That
+is an explicit, documented trust assumption, not cryptographic privacy.
+
+Commit–reveal at showdown is useful for audit but does not hide cards during
+play. If trustless privacy becomes a requirement, the options are an encrypted
+off-chain dealer with on-chain commitments, or mental poker / threshold
+encryption; neither is in this version. Do not market v1 as provably private or
+suitable for high-stakes untrusted operation.
