@@ -20,6 +20,10 @@ changed but **not yet deployed** (separate repo/ops). The CBL competitive integr
 
 Post-deploy checks: `getCblPlayerLabel` → `""` (demo mode), `getCblInsertPolicy` → **$0.25 / $5.00-per-ICP / 0.05 ICP (5,000,000 e8s), not paused**, `getCblBracket("nope")` → empty bracket. The new home showcase copy and the cabinet's picker/demo bundle are present in the deployed chunks.
 
+**Practice-gameplay update — 2026-11-26 00:12 EST** (commit `18e2e13`, assets only; `gh_backend` unchanged)
+- `gh_assets` redeployed: reverse layup (U / Moves), free-throw-line dunk, six dunk styles, practice dunk contests and steals gated on beside-the-attacker positioning, free-throw-line court markings, tighter Rookie/Pro CPU spacing, Burst in the defensive row.
+- Verified live: `/cbl/index.html` (`Reverse layup`, `data-action="reverse"`), `/cbl/game.js` (`practiceDunkBlockOdds`, `REVERSE LAYUP`, `CRADLE SLAM`, `freeThrowLine`), `/cbl/court.css` reverse-button placement, cabinet 200.
+
 **Practice-polish update — 2026-11-25 23:20 EST** (commit `3fcc9f0`, assets only; `gh_backend` unchanged)
 - `gh_assets` redeployed: split defensive controls (Space Shoot, X Block, F Steal, Q Switch, G Trick Pass), travelling `passFlight` with interceptions, rebound by movement, CPU rematch in the pause menu, and the supporting touch layouts/CSS.
 - Verified live: `/cbl/index.html` (`Trick Pass`, `X · Block`, `F · Steal`, `cpu-rematch`), `/cbl/game.js` (`passFlight`, `trickpass`), `/cbl/mobile.js` (`actionButtons.block`, `cpu-rematch`, `passFlight`), `/cbl/court.css` rematch styling, and `/arcade/cbl/` 200.
