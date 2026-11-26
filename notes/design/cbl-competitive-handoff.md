@@ -1,13 +1,13 @@
 # CBL competitive handoff
 
-**Status as of November 25, 2026.** Crypto Ballers League is fully wired into the Gamerholic High Score Arcade: a paid Arcade Run cabinet, Heads Up launched from platform challenges, platform tournaments with a CBL fixture bracket, and XFT-backed players with collection attributes that drive the simulation. Records live in two places by design: the **court service** owns the authoritative match result, and the **platform** owns the challenge, arcade board, tournament and lineup records.
+**Current launch state.** The local Gamerholic cabinet at `/arcade/cbl/` offers **Practice vs CPU** while the XFT collection launches. Arcade Run, Heads Up, and Tournys are paused. The competitive integration described in §§1–5 is retained for the future rollout. See §9 for the current player experience and implementation pointers.
 
 Deep design, review notes and the remaining hardening plan: [`cbl-arcade-integration.md`](./cbl-arcade-integration.md).
 Court/cabinet setup: [`../../integrations/cbl/README.md`](../../integrations/cbl/README.md).
 
 ---
 
-## 1. What shipped
+## 1. Competitive integration reference
 
 | Mode | Platform behaviour | Record of truth |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ Bracket state (`cblBracketRounds`, `cblFixtureWinners`, `cblFixtureReceipts`) is
 
 ## 6. Verification
 
-**Automated (green in this session).**
+**Earlier competitive integration checks.**
 
 - `npx tsc --noEmit` — clean.
 - `npm run build` — clean; `/arcade/cbl` prerenders.
@@ -102,7 +102,9 @@ Bracket state (`cblBracketRounds`, `cblFixtureWinners`, `cblFixtureReceipts`) is
 - `cd integrations/cbl && npm test` — **30/30**, including challenge rooms (seat pinning, third claimant refused, reconnect, rematch latest result), paid arcade attempt binding, manual submit, lineup validation, and attribute effects (Shoot makes, Speed sprint, Dunk/Block contest, Jump reach, Attack/Defense steals), plus demo runs staying off the board.
 - `integrations/cbl/scripts/bracket-smoke.sh` against a local replica — **22 assertions**: 4- and 8-player brackets, unique fixture ids, duplicate/out-of-range reports, tie stays open, 2-player bracket refused, champion and completion.
 
-**Mobile cabinet.** Verified on the local Gamerholic route with Chromium touch emulation at 320 × 650 and 393 × 852 in portrait and 852 × 393 in landscape. Starting CPU practice expands the game iframe to the full viewport and hides the cabinet header and run bar. The in-game scoreboard, pause button, joystick, Shoot and Dunk controls fit inside the viewport, and the pause menu opens. The browser's own controls are managed by the browser. Physical iPhone Safari and production verification remain open.
+**Current demo verification.** Local Chromium touch emulation covered a 393 × 852 portrait phone and the same phone in 852 × 393 landscape. Both showed a landscape court that fills the viewport. Tested simultaneous joystick and Moves input, a Pass-only inbound during a made-shot highlight, and opening the pause menu. Separate browser checks confirmed each CPU difficulty applies on match start, former challenge links enter practice, and the cabinet opens no court WebSocket. Rebound checks covered a made shot, a shot still in flight, a clean missed shot within reach, and a ball that had already bounced. The tests also checked the 5-second shot warning and the 2-second inbound warning.
+
+**Showcase verification.** Local checks covered the three collection portraits on the home page, desktop play in the Gamerholic shell, and the mobile About-to-game flow. Physical iPhone Safari, the signed-in dashboard, and the current production build still need browser verification.
 
 **Cross-application browser checks still open.** Signed-in XFT picker and attributes, the platform insert flow, two-account Heads Up, and a full Tourny in the UI. Manual acceptance steps are listed in [cbl-arcade-integration.md §7](./cbl-arcade-integration.md).
 
@@ -136,6 +138,19 @@ Each exported JSON includes `rarity_score` and `rarity_rank` at the top level. E
 - Check Afta's generative-pack import and metadata rebuild before minting. It currently normalizes traits to names and values and constructs fresh JSON. Preserve the character ID and both per-trait and top-level rarity fields in the published JSON.
 
 [Cabinet wrapper](../../src/components/arcade/cbl-cabinet.tsx) · [Lineup mapping](../../src/lib/arcade/cbl-players.ts) · [Court renderer](../../public/cbl/game.js)
+
+---
+
+## 9. Current CPU demo, layout, and court controls
+
+- **Entry and difficulty.** The game route mounts the practice cabinet. The primary action is **Practice vs CPU**. Rookie slows the CPU and reduces its pressure and shooting. Pro uses the original settings. All-Star increases movement, pressure, steal frequency, and shooting. A new game reads the selected difficulty. The public court client uses `practiceOnly` to disable competitive controls and skip the court connection. The CBL entry buttons on platform challenges and tournaments are muted.
+- **Desktop and mobile layout.** Desktop play sits within the Gamerholic header and footer, with the **Assets As Attributes** showcase below the cabinet. Home and dashboard use the same showcase component and actual CBL portraits. The cabinet links mobile players to `/arcade/cbl/about/`. During a touch match the cabinet header hides and the court fills the viewport. A portrait touch viewport renders the match sideways when native landscape is unavailable. Joystick coordinates follow the rotated court.
+- **Touch controls.** The stick and color-coded action ring use independent pointers. With possession, **Moves** swaps the ring for **Cross / Wrap**, **Step-back**, **Euro**, and **Back** while the movement thumb stays down. On your inbound the sole action is **Pass**. The joystick still moves the inbounder along the baseline. An inbound pass can be started during the made-shot highlight.
+- **Rebound versus pickup.** The mobile **Rebound** button and desktop **R** apply only to a resolved miss off the rim, within reach and before the first floor bounce. After that bounce, running into the ball picks it up. An offensive recovery resets the shot clock to 14 seconds, and a defensive recovery resets it to 24.
+- **Clock warnings.** The shot clock turns red at five seconds and uses a stronger sound at three seconds and below. The scoreboard switches to a five-second inbound count, with a red warning and audible cues during the final two seconds of a player inbound. The inbound display clears when the pass is released.
+- **Release status.** These changes are verified in the local build. The deployment entry in §4 records an earlier release.
+
+[Practice route](../../src/app/arcade/cbl/page.tsx) · [Practice cabinet](../../src/components/arcade/cbl-practice-cabinet.tsx) · [Showcase](../../src/components/arcade/cbl-showcase.tsx) · [Mobile controls](../../public/cbl/mobile.js) · [Court gameplay](../../public/cbl/game.js)
 
 ---
 

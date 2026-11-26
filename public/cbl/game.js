@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const MATCH_SECONDS=300, SHOT_SECONDS=24;
+const MATCH_SECONDS=300, SHOT_SECONDS=24, INBOUND_SECONDS=5;
 const sounds={
   start:[[590,880,.13],[880,1047,.16,.13]],
   pass:[[360,175,.10]],
@@ -13,6 +13,7 @@ const sounds={
   block:[[195,72,.22,'triangle']],
   board:[[145,65,.13]],
   tick:[[880,880,.06]],
+  countdown:[[1047,1047,.08],[1319,1319,.08,.1]],
   buzzer:[[170,140,.38,'sawtooth']],
   final:[[182,144,.6,'sawtooth']]
 };
@@ -228,11 +229,20 @@ function scoreboard(){
   $('home').textContent='VOLT '+score[0]+(streak[0]>=3?' · ON FIRE':'');
   $('away').textContent='HEAT '+score[1]+(streak[1]>=3?' · ON FIRE':'');
   const seconds=Math.ceil(time);
-  const shot=Math.max(0,Math.ceil(shotLimit-possession));
-  const live=state==='playing'&&!opening&&!inbound&&time>0;
-  $('shot-clock').textContent=live?String(shot).padStart(2,'0'):'–';
-  $('shot-clock').classList.toggle('urgent',live&&shot<=5);
   $('clock').textContent=state==='finished'?'FINAL':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+}
+function updatePossessionClock(){
+  const count=Boolean(inbound&&inbound.travel===undefined);
+  const shot=Math.max(0,Math.ceil(shotLimit-possession));
+  const remaining=count?Math.max(0,Math.ceil(INBOUND_SECONDS-inbound.t)):0;
+  const live=state==='playing'&&!opening&&time>0;
+  $('shot-timer').hidden=count;
+  $('inbound-timer').hidden=!count;
+  const clock=count?$('inbound-clock'):$('shot-clock');
+  const text=count?String(remaining):live&&!inbound?String(shot).padStart(2,'0'):'–';
+  if(clock.textContent!==text)clock.textContent=text;
+  $('shot-timer').classList.toggle('urgent',live&&!inbound&&!flight&&!rebound&&shot<=5);
+  $('inbound-timer').classList.toggle('urgent',count&&remaining<=2);
 }
 const cpuLevels={
   rookie:{pace:.78,shot:-.12,stealRate:.45,stealDelay:1.8,space:56,burst:false},
@@ -258,7 +268,7 @@ function advanceShotClock(dt){
     playSound('buzzer');
     return true;
   }
-  if(after<before&&after<=5)playSound('tick');
+  if(after<before&&after<=5)playSound(after<=3?'countdown':'tick');
   return false;
 }
 function resetPlay(team){
@@ -350,7 +360,7 @@ function finishShot(){
     streak[team]=0;
     if(time>0){
       rebound=CourtRules.looseBall(shot,team,Math.random()*2-1);
-      announce('Loose ball! Chase it down.');
+      announce('Off the rim! Get in range for the rebound.');
     }
   }
   scoreboard();
@@ -410,21 +420,24 @@ function callDefense(call,notify=true){
   });
   if(notify)announce(calls[call]+' selected.');
 }
-function claimRebound(player){
+function collectMiss(player){
+  const fromRim=rebound.bounces===0;
   holder=player;
   const offensive=rebound.side===player.team;
   rebound=null;resetShotClock(offensive?14:SHOT_SECONDS);cpuTimer=.75;
-  playSound('board');
+  playSound(fromRim?'board':'pass');
   if(player.team===0)controlled=player;
-  highlight={type:'board',team:player.team,x:player.x,y:player.y-30,t:0,duration:.48};
-  announce(teamName(player.team)+' grabs the rebound!');
+  if(fromRim)highlight={type:'board',team:player.team,x:player.x,y:player.y-30,t:0,duration:.48};
+  announce(teamName(player.team)+(fromRim?' grabs the rebound!':' picks up the loose ball.'));
 }
 function updateRebound(dt){
   const board=rebound;
+  const airborne=board.bounces===0;
   CourtRules.rollBall(board,dt);
+  if(airborne&&board.bounces>0)announce('Loose ball! Chase it down.');
   for(const p of players)if(p!==controlled)seek(p,board,dt*.84,12);
   const index=CourtRules.pickupIndex(players,board);
-  if(index>=0)claimRebound(players[index]);
+  if(index>=0)collectMiss(players[index]);
 }
 function contestSlam(defender){
   const odds=CourtRules.dunkBlockOdds(flight,defender,flight.player);
@@ -439,7 +452,12 @@ function contestSlam(defender){
 }
 function action(type){
   if(window.leagueGame){leagueInput(type);return;}
-  if(state!=='playing'||highlight)return;
+  if(state!=='playing')return;
+  if(inbound){
+    if(type==='pass'&&inbound.team===0&&inbound.travel===undefined)throwInbound();
+    return;
+  }
+  if(highlight)return;
   if(CourtRules.handles.includes(type)){
     if(holder!==controlled||opening||inbound)return;
     const defenders=players.filter(p=>p.team!==controlled.team).sort((a,b)=>distance(a,controlled)-distance(b,controlled));
@@ -461,14 +479,11 @@ function action(type){
     return;
   }
   const mate=players.find(p=>p.team===0&&p!==controlled);
-  if(inbound){
-    if(type==='pass'&&inbound.team===0&&inbound.travel===undefined)throwInbound();
+  if(type==='rebound'){
+    if(!flight&&rebound?.bounces===0&&CourtRules.withinReach(controlled,rebound,true))collectMiss(controlled);
     return;
   }
-  if(rebound&&type==='shoot'){
-    if(CourtRules.withinReach(controlled,rebound,true))claimRebound(controlled);
-    return;
-  }
+  if(rebound&&type==='shoot')return;
   if(lob){
     if(type==='dunk')finishLob();
     return;
@@ -567,12 +582,15 @@ function update(dt){
     return;
   }
   if(inbound){
+    const countBefore=Math.ceil(INBOUND_SECONDS-inbound.t);
     inbound.t+=dt;
+    const countAfter=Math.ceil(INBOUND_SECONDS-inbound.t);
+    if(inbound.team===0&&inbound.travel===undefined&&countAfter>=1&&countAfter<=2&&countAfter<countBefore)playSound('countdown');
     if(inbound.travel!==undefined){
       inbound.travel+=dt/.32;
       if(inbound.travel>=1)passInbound();
     }else if(inbound.team===1&&inbound.t>=.85)throwInbound();
-    else if(inbound.t>=5){
+    else if(inbound.t>=INBOUND_SECONDS){
       const hoop=basketFor(1);
       startInbound(1,hoop);
       playSound('buzzer');
@@ -1032,7 +1050,7 @@ $('start').onclick=()=>{
   announce('Shoot for first possession. Press Space or tap Shoot. Make it for Volt ball. Miss and Heat gets it.');
 
 };
-const actions={c:'cross',v:'stepback',b:'euro',shift:'burst',' ':'shoot',k:'dunk',j:'pass',l:'lob',o:'glass'};
+const actions={c:'cross',v:'stepback',b:'euro',r:'rebound',shift:'burst',' ':'shoot',k:'dunk',j:'pass',l:'lob',o:'glass'};
 const directions=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'];
 window.addEventListener('keydown',event=>{
   if(event.target.closest('input, textarea, select, dialog') || (event.target.closest('button')&&event.key===' '))return;
@@ -1043,14 +1061,6 @@ window.addEventListener('keydown',event=>{
 });
 window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur',()=>keys.clear());
-document.querySelectorAll('[data-action]').forEach(button=>{
-  button.onpointerdown=event=>{
-    if(event.button!==0)return;
-    event.preventDefault();
-    action(button.dataset.action);
-  };
-  button.onclick=event=>{if(event.detail===0)action(button.dataset.action);};
-});
 setup();renderRoster();
 let previous=performance.now();
 let accumulator=0;

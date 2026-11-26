@@ -176,3 +176,82 @@ body:not(.live){background:repeating-linear-gradient(116deg,transparent 0 55px,#
 .practice-only .join-box,.practice-only #rank,.practice-only #hubnav [data-tab=profile],.practice-only #hubnav [data-tab=league],.practice-only #hubnav [data-tab=locker]{display:none}
 .practice-only .game-actions #run,.practice-only .game-actions #host{grid-column:auto}
 .practice-only button:disabled{cursor:default;color:#b2a6be;background:#211a2d;box-shadow:none;opacity:.75}
+
+/* Touch action ring. The stick remains a separate touch target. */
+@media (pointer: coarse) {
+  .live .deck {
+    display:flex;z-index:3;align-items:end;gap:8px;
+    left:max(10px,var(--court-left,env(safe-area-inset-left)));
+    right:max(10px,var(--court-right,env(safe-area-inset-right)));
+    bottom:max(9px,var(--court-bottom,env(safe-area-inset-bottom)));
+  }
+  .live .buttons {
+    position:relative;display:block;flex:none;width:174px;height:174px;
+    border:1px solid #71648580;border-radius:50%;
+    background:radial-gradient(circle,#232034cc 43%,#110f1ec9 44%,#241a35c9 69%,transparent 70%);
+    box-shadow:0 6px 20px #0806106b;
+  }
+  .live .buttons[data-layout] button {
+    position:absolute;left:var(--x,50%);top:var(--y,50%);transform:translate(-50%,-50%);
+    display:grid;place-items:center;width:46px;height:46px;min-height:0;padding:2px;
+    border-radius:50%;border:1px solid var(--button-light,#dcaff4);
+    border-bottom:3px solid var(--button-edge,#4e3565);
+    background:linear-gradient(150deg,var(--button-light,#a760d0),var(--button-fill,#683389) 72%);
+    color:var(--button-ink,#fff);font-size:10px;line-height:1;font-weight:900;text-align:center;
+  }
+  .live .buttons[data-layout] button:active{transform:translate(-50%,-50%) scale(.91)}
+  .live .buttons :is(#burst:disabled,[data-action=pass]:disabled){opacity:.6}
+  .live .buttons #burst{--x:50%;--y:14%;--button-light:#66cfc4;--button-fill:#246761;--button-edge:#193e3b;min-height:0;background:linear-gradient(150deg,#5ebbb2,#225b55);border-color:#83ddd4;border-bottom-color:#163e3a}
+  .live .buttons [data-action=pass]{--x:19%;--y:32%;--button-light:#6bb4ff;--button-fill:#2859ae;--button-edge:#19356c}
+  .live .buttons [data-action=lob]{--x:81%;--y:32%;--button-light:#ffce70;--button-fill:#b3631d;--button-edge:#633707}
+  .live .buttons [data-action=shoot]{--x:81%;--y:68%;--button-light:#f0ffa2;--button-fill:#b5e257;--button-edge:#667c31;--button-ink:#202514}
+  .live .buttons [data-action=dunk]{--x:50%;--y:86%;--button-light:#f997aa;--button-fill:#a74570;--button-edge:#632743}
+  .live .buttons [data-action=glass]{--x:19%;--y:68%;--button-light:#b89cff;--button-fill:#6747ae;--button-edge:#452979}
+  .live .buttons :is(#moves,#scheme){background:linear-gradient(150deg,#b971d7,#79469a);border-color:#dca2f5;border-bottom-color:#53306c;font-size:9px}
+  .live .buttons [data-action=cross]{--x:50%;--y:14%;--button-light:#ff9caf;--button-fill:#ab405c;--button-edge:#63273e}
+  .live .buttons [data-action=stepback]{--x:81%;--y:68%;--button-light:#92e6ff;--button-fill:#317f9a;--button-edge:#1c4d63}
+  .live .buttons [data-action=euro]{--x:19%;--y:68%;--button-light:#ffd18c;--button-fill:#ac651d;--button-edge:#694211}
+  .live .buttons[data-layout=skills]{background:radial-gradient(circle,#3a2256cf,#211530de 68%,transparent 70%)}
+  .live .buttons[data-layout=waiting]{visibility:hidden}
+  .live .buttons[data-layout=inbound]>[data-action=pass],.live .buttons[data-layout=opening]>[data-action=shoot]{
+    --x:50%;--y:50%;width:68px;height:68px;font-size:13px;
+  }
+  .live .buttons:is([data-layout=inbound],[data-layout=opening]){
+    width:94px;height:94px;
+  }
+  .live #stick{width:clamp(60px,21vmin,100px)}
+}
+
+/* Render the match sideways on a portrait phone, including browsers with no orientation lock. */
+@media (orientation: portrait) and (pointer: coarse) {
+  .live #match{
+    inset:auto;top:50%;left:50%;width:100dvh;height:100vw;
+    transform:translate(-50%,-50%) rotate(90deg);
+    --court-left:env(safe-area-inset-bottom);
+    --court-right:env(safe-area-inset-top);
+    --court-bottom:env(safe-area-inset-right);
+  }
+  .live .score{left:50%;right:auto;top:8px;transform:translateX(-50%);gap:10px}
+  .live #status{top:56px}
+  .live #pause{top:8px;right:max(10px,var(--court-right))}
+  .live #menu{max-height:90vw;transform:rotate(90deg)}
+}
+
+.clocks label{min-width:42px;padding:2px 4px;border:1px solid transparent;border-radius:5px}
+.clocks #inbound-timer{color:#ffe5ab;background:#563b2a;border-color:#b98045}
+.clocks label.urgent,.clocks #inbound-timer.urgent{
+  color:#fff;background:#911d43;border-color:#ff9eaa;box-shadow:0 0 10px #fd477b85;
+}
+.clocks label.urgent b{color:#fff;font-weight:950}
+.live .buttons [data-action=rebound].board-ready{
+  background:linear-gradient(150deg,#ffc680,#c67422);
+  color:#231321;border-color:#ffe7aa;border-bottom-color:#7b3e19;
+  box-shadow:0 0 0 2px #ffc68080,0 0 16px #ffad4d90;
+}
+@media (pointer:coarse){
+  .live .buttons[data-layout=rebound]{width:94px;height:94px}
+  .live .buttons[data-layout=rebound] [data-action=rebound]{
+    width:76px;height:76px;font-size:11px;--button-light:#ac929c;--button-fill:#685663;--button-edge:#493742;
+  }
+  .live .buttons [data-action=rebound]:disabled{opacity:.72}
+}

@@ -3,6 +3,8 @@
 const stick=$('stick');
 const knob=stick.firstElementChild;
 const menu=$('menu');
+const rotatedCourt=matchMedia('(orientation: portrait) and (pointer: coarse)');
+rotatedCourt.addEventListener('change',releaseStick);
 const actionButtons=Object.fromEntries(Array.from(document.querySelectorAll('[data-action]'),button=>[button.dataset.action,button]));
 let finger=null;
 
@@ -17,9 +19,11 @@ function releaseStick(){
 function steer(event){
   if(event.pointerId!==finger)return;
   const box=stick.getBoundingClientRect();
-  const radius=box.width*.3;
-  const x=(event.clientX-box.left-box.width/2)/radius;
-  const y=(event.clientY-box.top-box.height/2)/radius;
+  const radius=stick.clientWidth*.3;
+  const across=event.clientX-box.left-box.width/2;
+  const down=event.clientY-box.top-box.height/2;
+  const x=(rotatedCourt.matches?down:across)/radius;
+  const y=(rotatedCourt.matches?-across:down)/radius;
   const length=Math.hypot(x,y);
   const limit=Math.max(1,length);
   stickAxis.x=length>.16?x/limit:0;
@@ -38,24 +42,53 @@ stick.onpointerup=stick.onpointercancel=stick.onlostpointercapture=event=>{
   if(event.pointerId===finger)releaseStick();
 };
 
+// Each thumb has its own pointer. Track the stick independently from action taps.
+function bindControl(button,activate){
+  button.onpointerdown=event=>{
+    if(event.button!==0)return;
+    event.preventDefault();
+    activate();
+  };
+  button.onclick=event=>{if(event.detail===0)activate();};
+}
+for(const [key,button] of Object.entries(actionButtons))bindControl(button,()=>action(key));
+const moves=$('moves');
+const controls=moves.parentElement;
 let skillsOpen=false;
-$('moves').onclick=()=>{skillsOpen=!skillsOpen;updateActionLabels();};
+bindControl(moves,()=>{
+  skillsOpen=!skillsOpen;
+  updateActionLabels();
+});
 function updateActionLabels(){
-  const hasBall=controlled===holder&&!opening&&!inbound&&!flight&&!highlight;
-  if(!hasBall)skillsOpen=false;
-  $('moves').hidden=!hasBall;$('scheme').hidden=hasBall;
-  $('moves').setAttribute('aria-expanded',String(skillsOpen));
-  $('moves').textContent=skillsOpen?'Back':'Moves';
-  for(const key of CourtRules.handles)actionButtons[key].hidden=!skillsOpen;
-  for(const key of ['lob','glass','pass'])actionButtons[key].hidden=skillsOpen;
-  actionButtons.cross.textContent=controlled?.hand===-1?'Wrap':'Cross';
   const side=window.leagueGame?.side??0;
-  const attacking=(opening&&side===0) || Boolean(lob) || holder?.team===side || inbound?.team===side || flight?.player.team===side;
+  const ownInbound=inbound?.team===side;
+  const hasBall=holder&&controlled===holder&&!opening&&!inbound&&!flight;
+  if(!hasBall)skillsOpen=false;
+  const offRim=!window.leagueGame&&!flight&&rebound?.bounces===0;
+  const layout=inbound?(ownInbound?'inbound':'waiting'):opening?'opening':offRim?'rebound':skillsOpen?'skills':'play';
+  updatePossessionClock();
+  controls.dataset.layout=layout;
+  moves.hidden=!hasBall;
+  $('scheme').hidden=layout!=='play'||Boolean(hasBall);
+  moves.setAttribute('aria-expanded',String(skillsOpen));
+  moves.textContent=skillsOpen?'Back':'Moves';
+  for(const [key,button] of Object.entries(actionButtons)){
+    button.hidden=layout==='inbound'?key!=='pass':
+      layout==='waiting'?true:layout==='opening'?key!=='shoot':
+      layout==='rebound'?key!=='rebound':
+      layout==='skills'?!CourtRules.handles.includes(key):key==='rebound'||CourtRules.handles.includes(key);
+  }
+  const boardReady=offRim&&CourtRules.withinReach(controlled,rebound,true);
+  actionButtons.rebound.disabled=!boardReady;
+  actionButtons.rebound.classList.toggle('board-ready',boardReady);
+  actionButtons.cross.textContent=controlled?.hand===-1?'Wrap':'Cross';
+  const attacking=(opening&&side===0)||Boolean(lob)||holder?.team===side||ownInbound||flight?.player.team===side;
   const canContest=flight?.dunk&&flight.player.team!==side&&CourtRules.dunkBlockOdds(flight,controlled,flight.player)>0;
   actionButtons.shoot.classList.toggle('contest',Boolean(canContest));
   const remaining=controlled?.recharge||0;
-  $('burst').disabled=remaining>0||opening||!!inbound;
-  const names={burst:controlled?.burst>0?'Turbo!':remaining>0?Math.ceil(remaining)+'s':'Burst',shoot:rebound?'Rebound':attacking?'Shoot':'Block',pass:inbound?.team===side?'Inbound':attacking?'Pass':'Switch',dunk:attacking?'Dunk':'Steal'};
+  $('burst').disabled=remaining>0;
+  actionButtons.pass.disabled=ownInbound&&inbound.travel!==undefined;
+  const names={burst:controlled?.burst>0?'Turbo!':remaining>0?Math.ceil(remaining)+'s':'Burst',shoot:window.leagueGame&&rebound?'Rebound':attacking?'Shoot':'Block',pass:ownInbound||attacking?'Pass':'Switch',dunk:attacking?'Dunk':'Steal'};
   for(const [key,name] of Object.entries(names)){
     if(actionButtons[key].textContent!==name)actionButtons[key].textContent=name;
   }
@@ -70,6 +103,7 @@ $('scheme').onclick=()=>{
 };
 
 function showMatch(){
+  skillsOpen=false;
   $('lobby').hidden=true;
   $('match').hidden=false;
   $('pause').hidden=false;

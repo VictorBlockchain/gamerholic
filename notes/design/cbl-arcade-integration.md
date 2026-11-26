@@ -1,5 +1,7 @@
 # CBL in the High Score Arcade — paid Arcade Run, Heads Up, Tournys
 
+> The current launch cabinet is CPU demo only. This note records the earlier competitive implementation. See the [competitive handoff](./cbl-competitive-handoff.md#9-current-cpu-demo-layout-and-court-controls) for active behavior and verification.
+
 **Status:** paid Arcade Run, Heads Up, CBL Tourny bracket, and XFT player lineups are implemented.  
 **Updated:** 2026-11-25  
 **Supersedes (for the arcade + multiplayer decisions):** [`cbl-competitive-handoff.md`](./cbl-competitive-handoff.md)  

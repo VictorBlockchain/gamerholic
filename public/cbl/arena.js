@@ -1,6 +1,7 @@
 'use strict';
 
 let arenaSize, cameraX, seats;
+const touchCourt=matchMedia('(pointer: coarse)');
 function measureArena(canvas){
   const width=canvas.clientWidth, height=canvas.clientHeight;
   const density=Math.min(window.devicePixelRatio||1,2);
@@ -36,7 +37,9 @@ function arenaView(ctx,{controlled,holder,flight,inbound,rebound,beat,focus}){
   ctx.setTransform(density,0,0,density,0,0);
   stands(ctx,width,height);
   const portrait=height>width;
-  const scale=portrait?Math.min(height/650,width/465):Math.min(width/876,height/485);
+  const touchLandscape=!portrait&&touchCourt.matches;
+  const gutter=touchLandscape?Math.min(230,width*.29):0;
+  const scale=portrait?Math.min(height/650,width/465):Math.min((width-gutter)/876,height/485);
   const span=width/scale;
   const ball=flight?flight.x+(flight.hoop.x-flight.x)*Math.min(1,flight.t):
     (holder?.x??inbound?.passer.x??rebound?.x??controlled.x);
@@ -44,7 +47,8 @@ function arenaView(ctx,{controlled,holder,flight,inbound,rebound,beat,focus}){
   cameraX=cameraX===null?target:cameraX+(target-cameraX)*.14;
   // The existing cinematic transform places its subject at world center.
   const center=cameraX+(460-cameraX)*focus;
-  ctx.translate(width/2,height*(portrait?.46:.50));
+  const offset=document.body.classList.contains('lefty')?1:-1;
+  ctx.translate(width/2+offset*gutter*.14*(1-focus),height*(portrait?.46:.50));
   ctx.scale(scale,scale);
   ctx.translate(-center,-265);
   const hudScale=Math.min(width/920,height/530);
