@@ -58,8 +58,15 @@ tournament escrow. Tested locally for a 2-player free and a 2-player 3 ICP paid
 bracket (champion claim 89%, platform 10%, vault 1%). Nine-player group play is
 still the single-table FFA, not a bracket.
 
-**Not built yet / production blockers:** full Saloon puzzle art, browser E2E,
-external audit, mainnet deploy, and a real (non-mock) ledger staging run
+**Browser E2E:** `npm run test:e2e:poker` drives two independent browser
+contexts (separate local Ed25519 identities) against a local static build served
+on 127.0.0.1:8899: sign in, create a free table, join, deal and make four hole
+picks. It caught a real bug: `PokerTableSummary` declared `online`/`graceUsed`
+fields the canister does not return, so the summary query failed to decode and
+the second browser never saw the Join button. Fixed.
+
+**Not built yet / production blockers:** full Saloon puzzle art, external audit,
+mainnet deploy, and a real (non-mock) ledger staging run
 orchestration, the paid path exercised against a live ICP ledger (no ledger in
 the local replica), per-action or per-table cycle billing, the full Saloon
 puzzle art (offers are tally pips), commit–reveal, browser end-to-end tests, an

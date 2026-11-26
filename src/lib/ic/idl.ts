@@ -323,8 +323,6 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     bigBlind: I.Nat,
     blindLevel: I.Nat64,
     nextBlindInMs: I.Nat64,
-    online: I.Vec(I.Bool),
-    graceUsed: I.Vec(I.Bool),
   });
 
   return I.Service({

@@ -10,7 +10,8 @@
     "start": "next start --port 3020",
     "lint": "next lint",
     "deploy:ic:assets": "npm run build:ic && dfx deploy gh_assets --network ic",
-    "deploy:ic": "npm run build:ic && dfx deploy --network ic"
+    "deploy:ic": "npm run build:ic && dfx deploy --network ic",
+    "test:e2e:poker": "node scripts/e2e-poker.mjs"
   },
   "dependencies": {
     "@chakra-ui/react": "^3.36.1",
@@ -32,6 +33,7 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "puppeteer-core": "^25.19.0",
     "typescript": "^5.8.3"
   }
 }
