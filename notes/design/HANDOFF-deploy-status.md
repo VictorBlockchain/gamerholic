@@ -20,6 +20,12 @@ changed but **not yet deployed** (separate repo/ops). The CBL competitive integr
 
 Post-deploy checks: `getCblPlayerLabel` → `""` (demo mode), `getCblInsertPolicy` → **$0.25 / $5.00-per-ICP / 0.05 ICP (5,000,000 e8s), not paused**, `getCblBracket("nope")` → empty bracket. The new home showcase copy and the cabinet's picker/demo bundle are present in the deployed chunks.
 
+**Collection-launch update — 2026-11-25 22:18 EST** (commit `812d5a8`, assets only; `gh_backend` unchanged)
+- `gh_assets` rebuilt and redeployed: `/arcade/cbl/` now serves the **practice cabinet** (`CBL · CPU Demo`) while the collection launches; `/arcade/cbl/about/` is new; home + dashboard use the rewritten showcase with local collection portraits (`/art/cbl/*`).
+- Paid Arcade Run, Heads Up and Tournys are intentionally paused in the launch UI. The court-service prerequisite below still applies before they can be re-enabled.
+- The IC static build intermittently fails in `next/font` (`Cannot read properties of null (reading '1')`) and succeeds on retry; the deploy script was re-run and succeeded on the first attempt this time. If it fails, re-run `npm run deploy:ic:assets` before investigating.
+- Verified live: `/arcade/cbl/` (practice nav marker), `/arcade/cbl/about/`, `/art/cbl/0017.jpg`, production backend id `u2in7-…` in the served chunk, and the showcase copy (`Practice vs CPU`, `Crypto Ballers`) in the served page chunk.
+
 **Still required before paid/Heads Up/Tourny play works in production:**
 
 1. **Court service is not hosted.** There is no live `/court` or `/result` host; `gamerholic.fun/court` and `/health` fall through to the assets canister's SPA HTML, and no `cbl.*` / `court.*` host resolves. The cabinet therefore can only run its **local CPU practice** in production. Host the Node service (`integrations/cbl`, `CBL_ORIGINS=https://gamerholic.fun`, durable `CBL_DATA`, WSS, `/result` reachable), then **rebuild/redeploy `gh_assets` with `NEXT_PUBLIC_CBL_SERVICE_URL=https://<court-host>`** — the URL is baked at build time.
