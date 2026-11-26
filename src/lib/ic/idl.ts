@@ -797,6 +797,7 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     ),
     getRoomChallenges: I.Func([I.Text], [I.Vec(RoomChallengeInfo)], ["query"]),
     confirmRoomChallengeResult: I.Func([ChallengeId], [I.Bool], []),
+    disputeRoomChallengeResult: I.Func([ChallengeId, I.Text], [I.Bool], []),
     getRoomChallengeConfirmations: I.Func(
       [ChallengeId],
       [

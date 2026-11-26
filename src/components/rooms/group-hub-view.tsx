@@ -89,6 +89,7 @@ import {
   claimRoomGamePrize,
   confirmRoomGameResultOnChain,
   createRoomGameOnChain,
+  disputeRoomGameResultOnChain,
   isRoomMember,
   joinRoomGameOnChain,
   joinRoomOnChain,
@@ -1441,6 +1442,30 @@ function GamesTab({
     }
   };
 
+  const disputeResult = async (pot: RoomGroupPot) => {
+    try {
+      const ok = await disputeRoomGameResultOnChain(
+        pot.id,
+        "Disputed from group hub",
+        identity,
+      );
+      ghToast({
+        title: ok ? "Result disputed" : "Could not dispute",
+        description: ok
+          ? "The table is on hold until an admin reviews the recorded winner."
+          : "Only a seated player can dispute, and only inside the dispute window.",
+        type: ok ? "info" : "error",
+      });
+      if (ok) onReload();
+    } catch (e) {
+      ghToast({
+        title: "Dispute failed",
+        description: e instanceof Error ? e.message : String(e),
+        type: "error",
+      });
+    }
+  };
+
   const claimWin = async (pot: RoomGroupPot) => {
     if (!who || !pot.winner) return;
     if (!namesMatch(who, pot.winner)) {
@@ -1720,6 +1745,7 @@ function GamesTab({
                 }}
                 onClaim={() => void claimWin(p)}
                 onConfirm={() => void confirmResult(p)}
+                onDispute={() => void disputeResult(p)}
               />
             ))}
           </Grid>
@@ -1981,6 +2007,7 @@ function PotCard({
   onReport,
   onClaim,
   onConfirm,
+  onDispute,
 }: {
   pot: RoomGroupPot;
   who?: string;
@@ -1992,6 +2019,7 @@ function PotCard({
   onReport?: () => void;
   onClaim?: () => void;
   onConfirm?: () => void;
+  onDispute?: () => void;
 }) {
   const open = pot.status === "open";
   const live = pot.status === "live";
@@ -2117,10 +2145,19 @@ function PotCard({
             : undefined
         }
       />
-      {settled && alreadySeated && !isWinner && onConfirm ? (
-        <GhButton size="sm" variant="soft" onClick={onConfirm}>
-          Confirm result
-        </GhButton>
+      {settled && alreadySeated && !isWinner ? (
+        <HStack gap="2">
+          {onConfirm ? (
+            <GhButton size="sm" variant="soft" onClick={onConfirm}>
+              Confirm result
+            </GhButton>
+          ) : null}
+          {onDispute ? (
+            <GhButton size="sm" variant="ghost" onClick={onDispute}>
+              Dispute result
+            </GhButton>
+          ) : null}
+        </HStack>
       ) : null}
     </VStack>
   );

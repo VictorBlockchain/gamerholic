@@ -47,7 +47,7 @@ holds the deck and signs the result. Free CPU play until that service exists.
 | Game snapshots | **Fixed** — `HYDRATE` is ignored unless `allowHydrate: true`. |
 | Pick validation / per-seat views | **Fixed in host mode** — `PICK` must be in the 12-card `offer`, and `viewFor`/`getView` strip the deck, other holes and the transcript. Local free play keeps the full rail. |
 | Authoritative game server | **Open** — there is still no server process; a host can fabricate state or views. |
-| Room host result trust | **Fixed** — every seated human principal must confirm the recorded winner; the winner's claim auto-confirms; admins can resolve. Legacy seats without a principal need an admin. |
+| Room host result trust | **Fixed** — seated players can confirm the recorded winner, or dispute it inside a window; after the window (default 1 h) the winner can claim without unanimity, so an absent player cannot freeze the pot. Admins can resolve a disputed table. |
 | Tournament finishing order | **Fixed (host-authored)** — `recordTournamentFinishingOrder` stores the order on-chain; distribution reads it and ignores a mismatched caller list. |
 | `hostFeeBps`, room fee bookkeeping, mod payee | **Fixed** — tournament/team payouts use `hostFeeBps`; room bookkeeping uses the native split; moderator cuts are admin-only. |
 | Admin/service fee | **Open** — the platform fee is the service fee; there is no separate admin leg. |
@@ -349,10 +349,12 @@ sent to mainnet. Before upgrading `gh_backend`:
 - **Legacy challenges and tournaments with username-only creators** (no recorded
   principal) will reject participant score calls and host-only payouts. Handle
   them with an admin, or add a migration that backfills the principal.
-- **Room confirmations are live:** every seated human must confirm the recorded
-  winner; the winner's claim auto-confirms, and the group hub now shows a
-  "Confirm result" button for the other seats. A missing confirmation blocks
-  the payout until an admin resolves it.
+- **Room settlement is optimistic:** seated players can confirm the recorded
+  winner (fast path) or dispute it within `roomResultWindowNs` (default 1 h,
+  admin-adjustable). Without a dispute, the winner can claim after the window,
+  so a player who leaves does not freeze the pot. A dispute moves the table to
+  status 5 and requires `adminResolveRoomChallenge`. The group hub has both
+  "Confirm result" and "Dispute result" actions.
 - **Tournament order:** the host can call `recordTournamentFinishingOrder`
   before distributing (the distribution also records a host-supplied order on
   the fly). Re-recording is allowed until the payout marker is set.
@@ -364,3 +366,33 @@ sent to mainnet. Before upgrading `gh_backend`:
   themselves; confirm the host UX before enabling more tournaments.
 - The game build (`public/puzzle-poker`) is committed; `/arcade/puzzle-poker`
   still needs the normal assets deploy to go live.
+
+
+---
+
+## 14. Trust model: CBL vs Puzzle Hold'em
+
+**CBL.** The Node court service (`integrations/cbl/server/service.cjs`) is the
+authority: clients send inputs, the server steps the 30 Hz simulation, computes
+the score and serves it at `GET /result`. The cabinet checks the result belongs
+to the attempt it launched (`verifyCblChallengeRun`), then submits it on-chain
+with `submitScoreEx`; the opponent confirms, or a monitor reports. The canister
+does **not** verify the court payload — the trust anchor is the court service
+plus the second player's confirmation. The court also resolves forfeits (an
+absent player cannot stall the match). The court service is not currently
+hosted, which is why paid CBL is paused.
+
+**Puzzle Hold'em today.** There is no equivalent server. The host browser is the
+reducer, which is why a host-reported winner cannot be trusted on its own. The
+all-confirm rule was a workaround; the optimistic dispute window keeps the
+safety property while allowing an absent player to forfeit by silence.
+
+**What on-chain hosting does and does not fix.** Hosting the built game on an
+ICP asset canister only makes the *files* immutable and authenticated; the
+JavaScript still runs on the player's device, so a modified client can change
+timers, reveal cards or dispatch arbitrary actions. To make score/timer hacking
+hard, the **rules** must run in a canister: update-call actions, canister
+timestamps for turn clocks, `raw_rand` for the deck, `msg.caller` for seat
+identity, and per-caller views. That is practical for turn-based poker (one
+update call per action), not for a 30 Hz game like CBL. Even then, collusion and
+multi-accounting remain policy problems, not code problems.

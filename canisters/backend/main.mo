@@ -2242,6 +2242,10 @@ persistent actor Gamerholic {
   /// Auto-stable like nativePayoutDoneList, so it survives upgrades.
   var tournamentOrderList : [(Text, [(Principal, Nat)])] = [];
 
+  /// How long a seated player has to dispute a room result before the winner can
+  /// claim without every seat confirming. Default one hour.
+  var roomResultWindowNs : Nat64 = 3_600_000_000_000;
+
   private func tournamentOrderGet(id : Text) : [(Principal, Nat)] {
     for ((k, v) in tournamentOrderList.vals()) {
       if (k == id) { return v };
@@ -3038,6 +3042,70 @@ persistent actor Gamerholic {
     }
   };
 
+  /// A seated non-winner can dispute the recorded result during the window.
+  /// The table moves to status 5 and only an admin can resolve it.
+  public shared({ caller }) func disputeRoomChallengeResult(
+    challengeId : ChallengeId,
+    reason : Text,
+  ) : async Bool {
+    switch (roomChallengeInfo.get(challengeId)) {
+      case null { false };
+      case (?chal) {
+        if (chal.status != 3 or chal.winner == "") { return false };
+        let now = Nat64.fromNat(Int.abs(Time.now()));
+        if (now > chal.completedAt + roomResultWindowNs) { return false };
+        var isSeat = false;
+        for (user in chal.participants.vals()) {
+          switch (roomSeatPrincipal(challengeId, user)) {
+            case (?p) { if (Principal.equal(p, caller)) { isSeat := true } };
+            case null {};
+          };
+        };
+        if (not isSeat) { return false };
+        if (Principal.toText(caller) == chal.winner) { return false };
+        ignore reason;
+        roomChallengeInfo.put(challengeId, { chal with status = 5 });
+        true
+      }
+    }
+  };
+
+  /// Admin resolves a disputed table, setting the winner.
+  public shared({ caller }) func adminResolveRoomChallenge(
+    challengeId : ChallengeId,
+    winner : Address,
+  ) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
+    switch (roomChallengeInfo.get(challengeId)) {
+      case null { false };
+      case (?chal) {
+        var isParticipant = false;
+        for (p in chal.participants.vals()) { if (p == winner) { isParticipant := true } };
+        if (not isParticipant) { return false };
+        let now = Nat64.fromNat(Int.abs(Time.now()));
+        roomChallengeInfo.put(challengeId, {
+          chal with
+          status = 3;
+          winner = winner;
+          completedAt = now;
+        });
+        true
+      }
+    }
+  };
+
+  public shared({ caller }) func setRoomResultWindow(ns : Nat64) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
+    if (ns < 60_000_000_000) { return false };
+    if (ns > 604_800_000_000_000) { return false };
+    roomResultWindowNs := ns;
+    true
+  };
+
+  public query func getRoomResultWindow() : async Nat64 {
+    roomResultWindowNs
+  };
+
   public query func getRoomChallengeConfirmations(challengeId : ChallengeId) : async {
     needed : Nat; confirmed : Nat; missing : Nat
   } {
@@ -3104,8 +3172,14 @@ persistent actor Gamerholic {
           addUniquePrincipal("rchal-confirm:" # challengeId, caller);
         };
         let conf = roomConfirmationState(chal);
-        if (not adminCaller and (conf.missing > 0 or conf.confirmed < conf.needed)) {
-          return { ok = false; err = "Result not confirmed by all seated players"; amounts = emptyAmounts() };
+        let now = Nat64.fromNat(Int.abs(Time.now()));
+        let confirmedAll = conf.missing == 0 and conf.confirmed >= conf.needed;
+        let windowPassed = chal.completedAt != 0 and now >= chal.completedAt + roomResultWindowNs;
+        // An absent or disconnected player must not freeze the pot forever: the
+        // winner may claim once the dispute window closes, unless someone
+        // actually disputed the result (which sets status 5).
+        if (not adminCaller and not confirmedAll and not windowPassed) {
+          return { ok = false; err = "Result not confirmed yet — wait for the other seats or the dispute window"; amounts = emptyAmounts() };
         };
 
         // Room host cut payee: recorded room creator principal when known, else legacy param.
@@ -8102,7 +8176,7 @@ persistent actor Gamerholic {
           ?"treasury",
           ?challengeId,
           null,
-          "Treasury fee (1%)"
+          "Treasury fee"
         );
         
         ignore recordTreasuryTransaction(
@@ -8113,7 +8187,7 @@ persistent actor Gamerholic {
           ?winner,
           ?challengeId,
           null,
-          "Winner payout (93%)"
+          "Winner payout"
         );
         
         let updatedChal = {

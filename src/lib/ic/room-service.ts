@@ -72,7 +72,7 @@ function nsToIso(ns: bigint): string {
 function potStatus(n: number): RoomGroupPot["status"] {
   // Align with challenge-ish nats where possible
   if (n === 2) return "live";
-  if (n === 3 || n === 4) return "settled";
+  if (n === 3 || n === 4 || n === 5) return "settled"; // 5 = disputed; admin resolves
   if (n === 0 || n === 6) return "cancelled";
   return "open";
 }
@@ -631,6 +631,19 @@ export async function confirmRoomGameResultOnChain(
 ): Promise<boolean> {
   const actor = await requireActor(identity);
   return (await actor.confirmRoomChallengeResult(challengeId)) as boolean;
+}
+
+/**
+ * A seated non-winner disputes the recorded result during the dispute window.
+ * The table moves to status 5 and only an admin can resolve it.
+ */
+export async function disputeRoomGameResultOnChain(
+  challengeId: string,
+  reason: string,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = await requireActor(identity);
+  return (await actor.disputeRoomChallengeResult(challengeId, reason)) as boolean;
 }
 
 /** Game host starts the FFA once every seat is filled. */
