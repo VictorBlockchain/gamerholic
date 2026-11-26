@@ -11367,6 +11367,8 @@ persistent actor Gamerholic {
     blindIntervalNs : Nat64;
     blindGrowthBps : Nat;
     blindStartedAt : Nat64;
+    lastSeen : [Nat64];
+    graceUsed : [Bool];
   };
 
   type PokerIssue = {
@@ -11388,6 +11390,8 @@ persistent actor Gamerholic {
   let POKER_OFFER_SIZE : Nat = 52;
   let POKER_SB : Nat = 50;
   let POKER_BB : Nat = 100;
+  let POKER_ONLINE_NS : Nat64 = 45_000_000_000;
+  let POKER_GRACE_NS : Nat64 = 120_000_000_000;
 
   private func pokerNow() : Nat64 { Nat64.fromNat(Int.abs(Time.now())) };
   private func pmin(a : Nat, b : Nat) : Nat { if (a < b) { a } else { b } };
@@ -11410,6 +11414,9 @@ persistent actor Gamerholic {
 
   private func pnat(xs : [Nat], i : Nat, v : Nat) : [Nat] {
     Array.tabulate<Nat>(xs.size(), func(j) { if (j == i) { v } else { xs[j] } })
+  };
+  private func pnat64(xs : [Nat64], i : Nat, v : Nat64) : [Nat64] {
+    Array.tabulate<Nat64>(xs.size(), func(j) { if (j == i) { v } else { xs[j] } })
   };
   private func pbool(xs : [Bool], i : Nat, v : Bool) : [Bool] {
     Array.tabulate<Bool>(xs.size(), func(j) { if (j == i) { v } else { xs[j] } })
@@ -11526,6 +11533,16 @@ persistent actor Gamerholic {
     null
   };
 
+  private func pokerOnline(t : PokerTable, s : Nat) : Bool {
+    if (s >= t.maxPlayers or t.lastSeen[s] == 0) { return false };
+    let now = pokerNow();
+    if (t.lastSeen[s] > now) { return true };
+    now - t.lastSeen[s] <= POKER_ONLINE_NS
+  };
+  private func pokerClearGrace(t : PokerTable) : PokerTable {
+    { t with graceUsed = Array.tabulate<Bool>(t.maxPlayers, func(_) { false }) }
+  };
+
   private func pokerCurrentBlinds(t : PokerTable) : (Nat, Nat) {
     if (t.blindStartedAt == 0) { return (t.blindBaseSb, t.blindBaseBb) };
     let now = pokerNow();
@@ -11599,7 +11616,7 @@ persistent actor Gamerholic {
     };
     if (complete) { return pokerEndStreet(t) };
     switch (pokerNext(t, s, func(i) { pokerCanAct(t, i) })) {
-      case (?n) { { t with actingSeat = ?n } };
+      case (?n) { { t with actingSeat = ?n; graceUsed = Array.tabulate<Bool>(t.maxPlayers, func(_) { false }) } };
       case null { pokerEndStreet(t) };
     }
   };
@@ -11617,6 +11634,7 @@ persistent actor Gamerholic {
       acted = Array.tabulate<Bool>(t.maxPlayers, func(_) { false });
       deadline = pokerNow() + POKER_TURN_NS;
       offer = pokerMakeOffer(t.deck);
+      graceUsed = Array.tabulate<Bool>(t.maxPlayers, func(_) { false });
     }
   };
 
@@ -11713,6 +11731,7 @@ persistent actor Gamerholic {
       picksNeeded = picksNeeded;
       deadline = pokerNow() + POKER_TURN_NS;
       transcript = Array.append(t.transcript, ["pick " # Nat8.toText(seat) # " -> " # pokerCardCode(card)]);
+      graceUsed = Array.tabulate<Bool>(t.maxPlayers, func(_) { false });
     };
     if (phase == "preflop") {
       var maxC = 0;
@@ -11843,6 +11862,8 @@ persistent actor Gamerholic {
       transcript = Array.append(t.transcript, ["hand " # Nat.toText(t.handNo + 1) # " start"]);
       seedReveal = "";
       blindStartedAt = if (t.blindStartedAt == 0) { pokerNow() } else { t.blindStartedAt };
+      lastSeen = Array.tabulate<Nat64>(t.maxPlayers, func(i) { if (pokerActive(t, i)) { pokerNow() } else { 0 } });
+      graceUsed = Array.tabulate<Bool>(t.maxPlayers, func(_) { false });
     }
   };
 
@@ -12065,6 +12086,8 @@ persistent actor Gamerholic {
       blindIntervalNs = Nat64.fromNat(intervalSec) * 1_000_000_000;
       blindGrowthBps = growth;
       blindStartedAt = 0;
+      lastSeen = Array.tabulate<Nat64>(maxPlayers, func(_) { 0 });
+      graceUsed = Array.tabulate<Bool>(maxPlayers, func(_) { false });
     };
     pokerPut(t);
     id
@@ -12106,11 +12129,13 @@ persistent actor Gamerholic {
         let players = Array.append<Principal>(t.players, [caller]);
         let stacks = pnat(t.stacks, seat, POKER_START_STACK);
         let funded = pbool(t.funded, seat, true);
+        let lastSeen = pnat64(t.lastSeen, seat, pokerNow());
         let full = players.size() == t.maxPlayers;
         pokerPut({ t with
           players = players;
           stacks = stacks;
           funded = funded;
+          lastSeen = lastSeen;
           status = if (full) { 1 } else { 0 };
           phase = if (full) { "ready" } else { "waiting" };
         });
@@ -12149,6 +12174,27 @@ persistent actor Gamerholic {
     }
   };
 
+  public shared({ caller }) func checkInPokerTable(id : PokerTableId) : async Bool {
+    switch (pokerGet(id)) {
+      case null { false };
+      case (?t) {
+        switch (pokerPlayerSeat(t, caller)) {
+          case null { false };
+          case (?s) {
+            let now = pokerNow();
+            let si = Nat8.toNat(s);
+            var next = { t with lastSeen = pnat64(t.lastSeen, si, now) };
+            if (t.actingSeat == s and now > t.deadline and not t.graceUsed[si]) {
+              next := { next with deadline = now + POKER_GRACE_NS; graceUsed = pbool(t.graceUsed, si, true) };
+            };
+            pokerPut(next);
+            true
+          }
+        }
+      }
+    }
+  };
+
   public shared({ caller }) func submitPokerPick(id : PokerTableId, offerId : Nat8) : async Bool {
     switch (pokerGet(id)) {
       case null { false };
@@ -12163,7 +12209,8 @@ persistent actor Gamerholic {
                 if (a != s) { return false };
                 if (t.deadline != 0 and pokerNow() > t.deadline) { return false };
                 if (t.phase != "pickingHole" and t.phase != "pickingFlop" and t.phase != "pickingTurn" and t.phase != "pickingRiver") { return false };
-                pokerPut(pokerApplyPick(t, s, offerId));
+                let touched = { t with lastSeen = pnat64(t.lastSeen, Nat8.toNat(s), pokerNow()) };
+                pokerPut(pokerApplyPick(touched, s, offerId));
                 true
               }
             }
@@ -12187,7 +12234,8 @@ persistent actor Gamerholic {
                 if (a != s) { return false };
                 if (t.deadline != 0 and pokerNow() > t.deadline) { return false };
                 if (t.phase != "preflop" and t.phase != "flop" and t.phase != "turn" and t.phase != "river") { return false };
-                pokerPut(pokerApplyBet(t, s, kind, amount));
+                let touched = { t with lastSeen = pnat64(t.lastSeen, Nat8.toNat(s), pokerNow()) };
+                pokerPut(pokerApplyBet(touched, s, kind, amount));
                 true
               }
             }
@@ -12201,10 +12249,16 @@ persistent actor Gamerholic {
     switch (pokerGet(id)) {
       case null { false };
       case (?t) {
-        if (t.deadline == 0 or pokerNow() <= t.deadline) { return false };
+        let now = pokerNow();
+        if (t.deadline == 0 or now <= t.deadline) { return false };
         switch (t.actingSeat) {
           case null { false };
           case (?a) {
+            let ai = Nat8.toNat(a);
+            if (not pokerOnline(t, ai) and not t.graceUsed[ai]) {
+              pokerPut({ t with deadline = now + POKER_GRACE_NS; graceUsed = pbool(t.graceUsed, ai, true) });
+              return true;
+            };
             let next = if (t.phase == "pickingHole" or t.phase == "pickingFlop" or t.phase == "pickingTurn" or t.phase == "pickingRiver") {
               if (t.offer.size() == 0) { t } else { pokerApplyPick(t, a, 0) }
             } else if (t.phase == "preflop" or t.phase == "flop" or t.phase == "turn" or t.phase == "river") {
@@ -12237,6 +12291,7 @@ persistent actor Gamerholic {
     phase : Text; actingSeat : ?Nat8; deadline : Nat64; currentBet : Nat;
     committed : [Nat]; folded : [Bool]; winner : ?Nat8; handNo : Nat; status : Nat;
     reveal : [[PokerCard]]; entryFee : Nat; smallBlind : Nat; bigBlind : Nat; blindLevel : Nat64; nextBlindInMs : Nat64;
+    online : [Bool]; graceUsed : [Bool];
   } {
     switch (pokerGet(id)) {
       case null { null };
@@ -12256,6 +12311,8 @@ persistent actor Gamerholic {
               smallBlind = pokerCurrentBlinds(t).0; bigBlind = pokerCurrentBlinds(t).1;
               blindLevel = pokerBlindLevel(t);
               nextBlindInMs = if (t.blindStartedAt == 0) { 0 } else { (t.blindIntervalNs - ((pokerNow() - t.blindStartedAt) % t.blindIntervalNs)) / 1_000_000 };
+              online = Array.tabulate<Bool>(t.maxPlayers, func(i) { pokerOnline(t, i) });
+              graceUsed = t.graceUsed;
             }
           }
         }

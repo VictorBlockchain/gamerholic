@@ -278,6 +278,8 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     bigBlind: I.Nat,
     blindLevel: I.Nat64,
     nextBlindInMs: I.Nat64,
+    online: I.Vec(I.Bool),
+    graceUsed: I.Vec(I.Bool),
   });
   const PokerIssue = I.Record({
     id: I.Text,
@@ -301,6 +303,8 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     bigBlind: I.Nat,
     blindLevel: I.Nat64,
     nextBlindInMs: I.Nat64,
+    online: I.Vec(I.Bool),
+    graceUsed: I.Vec(I.Bool),
   });
 
   return I.Service({
@@ -982,6 +986,7 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     submitPokerPick: I.Func([I.Text, I.Nat8], [I.Bool], []),
     submitPokerBet: I.Func([I.Text, I.Text, I.Nat], [I.Bool], []),
     claimPokerTimeout: I.Func([I.Text], [I.Bool], []),
+    checkInPokerTable: I.Func([I.Text], [I.Bool], []),
     claimPokerTablePrize: I.Func(
       [I.Text],
       [I.Record({ ok: I.Bool, err: I.Text })],

@@ -18,6 +18,7 @@ import { GhButton, GhSurface } from "@/components/ui";
 import { useSession } from "@/components/providers/session-context";
 import {
   cancelPokerTable,
+  checkInPokerTable,
   claimPokerTablePrize,
   claimPokerTimeout,
   createPokerTable,
@@ -206,6 +207,23 @@ export default function OnchainPokerTable() {
 
   const seat = view?.seat ?? null;
   const myTurn = seat != null && view?.actingSeat === seat;
+
+  useEffect(() => {
+    if (!tableId || !isLoggedIn || seat == null) return;
+    const ping = () => {
+      void checkInPokerTable(tableId, identity).catch(() => undefined);
+    };
+    ping();
+    const timer = window.setInterval(ping, 20_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") ping();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [identity, isLoggedIn, seat, tableId]);
   const toCall =
     view && seat != null ? Math.max(0, view.currentBet - (view.committed[seat] ?? 0)) : 0;
   const secondsLeft =
@@ -220,6 +238,9 @@ export default function OnchainPokerTable() {
       summary.players.length === summary.maxPlayers &&
       summary.stacks.filter((s) => s > 0).length > 1;
   const canJoin = !view && summary?.status === 0 && summary.players.length < summary.maxPlayers;
+  const actorSeat = view?.actingSeat ?? null;
+  const actorOffline = view != null && actorSeat != null ? view.online[actorSeat] === false : false;
+  const actorGraceUsed = view != null && actorSeat != null ? view.graceUsed[actorSeat] === true : false;
 
   const seats = useMemo(() => {
     if (view) {
@@ -386,7 +407,7 @@ export default function OnchainPokerTable() {
                   ) : null}
                   {view && secondsLeft === 0 && view.deadlineMs > 0 && view.actingSeat != null ? (
                     <GhButton variant="soft" size="sm" onClick={() => void timeout()} disabled={busy}>
-                      Claim timeout
+                      {actorOffline && !actorGraceUsed ? "Give reconnect time" : "Claim timeout"}
                     </GhButton>
                   ) : null}
                   {view && view.status === 0 && view.players.length === 1 && view.seat === 0 ? (
@@ -446,6 +467,11 @@ export default function OnchainPokerTable() {
                               </Text>
                               {active ? <Badge colorPalette="green">to act</Badge> : null}
                               {s.folded ? <Badge variant="subtle">folded</Badge> : null}
+                              {view.online[i] === false && !s.folded ? (
+                                <Badge colorPalette="orange" variant="subtle">
+                                  offline
+                                </Badge>
+                              ) : null}
                             </HStack>
                             <Text fontFamily="mono" fontSize="sm">
                               {s.stack}
@@ -557,6 +583,14 @@ export default function OnchainPokerTable() {
                         All-in
                       </GhButton>
                     </HStack>
+                  ) : null}
+
+                  {actorOffline && view.phase !== "gameOver" ? (
+                    <Text fontSize="sm" color="orange.300">
+                      {actorGraceUsed
+                        ? "Seat is offline and the reconnect grace has been used."
+                        : "Seat is offline — waiting for reconnect before the clock is forced."}
+                    </Text>
                   ) : null}
 
                   {!myTurn && view.phase !== "gameOver" ? (

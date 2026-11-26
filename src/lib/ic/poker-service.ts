@@ -30,6 +30,8 @@ export type PokerTableView = {
   bigBlind: number;
   blindLevel: number;
   nextBlindInMs: number;
+  online: boolean[];
+  graceUsed: boolean[];
 };
 
 export type PokerTableSummary = {
@@ -73,6 +75,8 @@ type RawView = {
   bigBlind: bigint;
   blindLevel: bigint;
   nextBlindInMs: bigint;
+  online: boolean[];
+  graceUsed: boolean[];
 };
 
 
@@ -90,6 +94,8 @@ type RawSummary = {
   bigBlind: bigint;
   blindLevel: bigint;
   nextBlindInMs: bigint;
+  online: boolean[];
+  graceUsed: boolean[];
 };
 
 export type PokerIssue = {
@@ -117,6 +123,7 @@ type PokerActor = {
   submitPokerPick: (id: string, offerId: number) => Promise<boolean>;
   submitPokerBet: (id: string, kind: string, amount: bigint) => Promise<boolean>;
   claimPokerTimeout: (id: string) => Promise<boolean>;
+  checkInPokerTable: (id: string) => Promise<boolean>;
   claimPokerTablePrize: (id: string) => Promise<{ ok: boolean; err: string }>;
   cancelPokerTable: (id: string) => Promise<boolean>;
   getPokerTableView: (id: string) => Promise<[] | [RawView]>;
@@ -164,6 +171,8 @@ function mapView(v: RawView): PokerTableView {
     bigBlind: num(v.bigBlind),
     blindLevel: num(v.blindLevel),
     nextBlindInMs: num(v.nextBlindInMs),
+    online: v.online,
+    graceUsed: v.graceUsed,
   };
 }
 
@@ -224,6 +233,14 @@ export async function claimPokerTimeout(
 ): Promise<boolean> {
   const actor = (await actorFor(identity)) as unknown as PokerActor;
   return (await actor.claimPokerTimeout(id)) as boolean;
+}
+
+export async function checkInPokerTable(
+  id: string,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = (await actorFor(identity)) as unknown as PokerActor;
+  return (await actor.checkInPokerTable(id)) as boolean;
 }
 
 export async function loadPokerTableView(

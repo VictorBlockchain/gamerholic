@@ -25,6 +25,7 @@ The canister now owns a free heads-up table:
 | Arbitrary ICP buy-in per player; match payout only when one player owns all chips | `createPokerTable`, `joinPokerTable`, `claimPokerTablePrize` |
 | 10,000 chips, 50/100 base blinds, +25–50% every 4–7 minutes (randomized per table) | `pokerCurrentBlinds`, `blindGrowthBps`, `blindIntervalNs` |
 | Game id + paid-table issue report; admin console queue | `reportPokerIssue`, `getPokerIssues`, `PokerIssuesPanel` |
+| Presence heartbeat, offline badges and one 2-minute reconnect grace | `checkInPokerTable`, `lastSeen`, `graceUsed` |
 | Cancel/refund before the match starts | `cancelPokerTable` |
 | Client page | `/arcade/puzzle-poker/onchain` |
 
@@ -33,6 +34,14 @@ Tested on a local replica with two identities: two complete hands, a fold, a
 stacks and a run-out to a 10,000/0 match, a third principal receiving `null`
 views, and a one-shot winner claim. The action clock is 5 minutes in the
 prototype.
+
+**Presence model:** the canister cannot see WebSocket disconnects. Clients send
+`checkInPokerTable` every 20 s (and on tab focus); a seat is offline after 45 s
+of silence. If an offline seat is on the clock, `claimPokerTimeout` grants one
+2-minute reconnect grace before auto-acting; the view shows offline seats and
+the grace state. A reconnecting client keeps its seat and can resume from the
+on-chain state; no re-buy is needed. If every client leaves, the table waits
+until someone pokes it (a keeper process is the remaining liveness piece).
 
 **Not built yet / production blockers:** multi-table tournament/bracket
 orchestration, the paid path exercised against a live ICP ledger (no ledger in
