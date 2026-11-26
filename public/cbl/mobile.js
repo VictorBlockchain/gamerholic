@@ -91,7 +91,7 @@ bindControl(moves,()=>{
   skillsOpen=!skillsOpen;
   updateActionLabels();
 });
-const defenseActions=['block','steal','switch'];
+const defenseActions=['burst','block','steal','switch'];
 const attackActions=['burst','pass','shoot','lob','dunk','glass'];
 function controllerPhase(side){
   if(inbound)return inbound.team===side?'inbound':'waiting';
@@ -111,11 +111,11 @@ function updateActionLabels(){
   moves.setAttribute('aria-expanded',String(skillsOpen));
   moves.textContent=skillsOpen?'Back':'Moves';
   const visible=layout==='inbound'?['pass']:layout==='waiting'?[]:
-    layout==='opening'?(side===0?['shoot']:[]):layout==='skills'?[...CourtRules.handles,...(!window.leagueGame?['trickpass']:[])]:
+    layout==='opening'?(side===0?['shoot']:[]):layout==='skills'?[...CourtRules.handles,...(!window.leagueGame?['trickpass','reverse']:[])]:
     layout==='defense'?defenseActions:attackActions;
   for(const [key,button] of Object.entries(actionButtons))button.hidden=!visible.includes(key);
   actionButtons.cross.textContent=controlled?.hand===-1?'Wrap':'Cross';
-  const canContest=flight?.dunk&&flight.player.team!==side&&CourtRules.dunkBlockOdds(flight,controlled,flight.player)>0;
+  const canContest=flight?.dunk&&flight.player.team!==side&&(window.leagueGame?CourtRules.dunkBlockOdds(flight,controlled,flight.player):practiceDunkBlockOdds(flight,controlled))>0;
   actionButtons.block.classList.toggle('contest',Boolean(canContest));
   const remaining=controlled?.recharge||0;
   $('burst').disabled=remaining>0;

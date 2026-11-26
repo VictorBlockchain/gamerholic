@@ -248,8 +248,9 @@ body:not(.live){background:repeating-linear-gradient(116deg,transparent 0 55px,#
 #menu #cpu-rematch{width:100%;margin:8px 0;background:#342448;color:#f1d8ff;border-color:#956aba}
 @media (pointer:coarse){
   .live .buttons[data-layout=defense]{background:radial-gradient(circle,#1b4648d9,#162235e8 68%,transparent 70%)}
-  .live .buttons [data-action=block]{--x:50%;--y:14%;--button-light:#8ff1ef;--button-fill:#216f82;--button-edge:#154451}
+  .live .buttons [data-action=block]{--x:50%;--y:50%;--button-light:#8ff1ef;--button-fill:#216f82;--button-edge:#154451}
   .live .buttons [data-action=steal]{--x:86%;--y:50%;--button-light:#ffae83;--button-fill:#9b4628;--button-edge:#5b2d20}
+  .live .buttons[data-layout=defense] #scheme{--x:72%;--y:86%}
   .live .buttons [data-action=switch]{--x:14%;--y:50%;--button-light:#b7a8ff;--button-fill:#6244a9;--button-edge:#423074}
 }
 
@@ -263,4 +264,8 @@ body:not(.live){background:repeating-linear-gradient(116deg,transparent 0 55px,#
 }
 @media (prefers-reduced-motion:reduce){
   .live .score{transition:none}
+}
+
+@media (pointer:coarse){
+  .live .buttons [data-action=reverse]{--x:19%;--y:32%;--button-light:#ffc1df;--button-fill:#9c407a;--button-edge:#60254e}
 }
