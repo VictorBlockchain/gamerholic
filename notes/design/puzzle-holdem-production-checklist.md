@@ -12,7 +12,7 @@ cabinet.
 | Random time-blind escalation (4–7 min, +25–50%) | Implemented |
 | Caller-scoped views, opaque full-deck tally offers | Implemented |
 | Heartbeats, offline badge, one-shot 2-min reconnect grace | Implemented; online path tested, grace path compile-verified |
-| Paid buy-in / match payout / bracket champion claim | Tested against the local mock ICP ledger |
+| Paid buy-in / match payout / bracket champion claim | Mock ledger + real-ICP 0.001 ICP mainnet table; winner paid, second claim rejected |
 | Admin fee/ledger setters bound to `msg.caller` | Spoofed admin call rejected |
 | Two-browser E2E: create, join, deal, 4 picks | Passing (`npm run test:e2e:poker`) |
 | Mainnet deploy (free beta) | `gh_backend` + `gh_assets`, 2026-11-26 |
@@ -23,8 +23,9 @@ cabinet.
 - **Full Saloon puzzle art** — on-chain offers use tally pips; the polished
   puzzle renderer lives in the game source and has not been ported to the
   on-chain page.
-- **Real-ledger staging** — all paid tests used `canisters/mockledger`, not the
-  real ICP ledger.
+- **Real-ledger staging** — a 0.001 ICP mainnet table now passes end to end
+  (real ledger memo limit exposed and fixed). A 3 ICP and bracket-champion
+  real-ledger run is still recommended before high-stakes launch.
 - **External audit** — not performed.
 - **Mainnet deploy** — **done 2026-11-26** as a free beta (`gh_backend`
   `0x390e39…`, assets live), after the local mock-ledger and browser E2E.

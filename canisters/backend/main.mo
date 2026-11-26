@@ -2103,7 +2103,7 @@ persistent actor Gamerholic {
       to = { owner = Principal.fromActor(Gamerholic); subaccount = ?challengeSub };
       amount = amount;
       fee = ?fee;
-      memo = ?Text.encodeUtf8("Challenge entry: " # challengeId);
+      memo = ?ledgerMemo("Challenge entry: " # challengeId);
       created_at_time = null;
     });
     
@@ -2150,7 +2150,7 @@ persistent actor Gamerholic {
       to = { owner = Principal.fromActor(Gamerholic); subaccount = ?tournamentSub };
       amount = amount;
       fee = ?fee;
-      memo = ?Text.encodeUtf8("Tournament entry: " # tournamentId);
+      memo = ?ledgerMemo("Tournament entry: " # tournamentId);
       created_at_time = null;
     });
     
@@ -2202,7 +2202,7 @@ persistent actor Gamerholic {
       to = { owner = Principal.fromActor(Gamerholic); subaccount = ?roomSub };
       amount = amount;
       fee = ?fee;
-      memo = ?Text.encodeUtf8("Room challenge entry: " # challengeId);
+      memo = ?ledgerMemo("Room challenge entry: " # challengeId);
       created_at_time = null;
     });
     
@@ -2282,6 +2282,12 @@ persistent actor Gamerholic {
   };
 
   /// Transfer ICP from an escrow subaccount into a user's play subaccount.
+  private func ledgerMemo(memo : Text) : Blob {
+    let b = Blob.toArray(Text.encodeUtf8(memo));
+    let n = if (b.size() > 8) { 8 } else { b.size() };
+    Blob.fromArray(Array.tabulate<Nat8>(n, func(i) { b[i] }))
+  };
+
   private func payUserPlaySub(
     fromSub : Blob,
     toPrincipal : Principal,
@@ -2298,7 +2304,7 @@ persistent actor Gamerholic {
       to = { owner = Principal.fromActor(Gamerholic); subaccount = ?toSub };
       amount = amount - fee;
       fee = ?fee;
-      memo = ?Text.encodeUtf8(memo);
+      memo = ?ledgerMemo(memo);
       created_at_time = null;
     });
     switch (result) {
@@ -2324,7 +2330,7 @@ persistent actor Gamerholic {
       to = { owner = toOwner; subaccount = toSub };
       amount = gross - fee;
       fee = ?fee;
-      memo = ?Text.encodeUtf8(memo);
+      memo = ?ledgerMemo(memo);
       created_at_time = null;
     });
     switch (result) {
@@ -2381,7 +2387,7 @@ persistent actor Gamerholic {
       to = { owner = Principal.fromActor(Gamerholic); subaccount = ?treasurySub };
       amount = amount - fee;
       fee = ?fee;
-      memo = ?Text.encodeUtf8(memo);
+      memo = ?ledgerMemo(memo);
       created_at_time = null;
     });
     switch (result) {
@@ -3411,7 +3417,7 @@ persistent actor Gamerholic {
       to = { owner = platformFeePrincipal; subaccount = null };
       amount = amount;
       fee = ?xferFee;
-      memo = ?Text.encodeUtf8("Shop merch: " # orderId);
+      memo = ?ledgerMemo("Shop merch: " # orderId);
       created_at_time = null;
     });
     switch (result) {
@@ -3479,7 +3485,7 @@ persistent actor Gamerholic {
       to = { owner = platformFeePrincipal; subaccount = null };
       amount = amount;
       fee = ?xferFee;
-      memo = ?Text.encodeUtf8("Arcade submit fee: " # gameId);
+      memo = ?ledgerMemo("Arcade submit fee: " # gameId);
       created_at_time = null;
     });
     switch (result) {
@@ -3599,7 +3605,7 @@ persistent actor Gamerholic {
       to = { owner = Principal.fromActor(Gamerholic); subaccount = ?arcadeSub };
       amount = toEscrow;
       fee = ?xferFee;
-      memo = ?Text.encodeUtf8("Arcade fee: " # gameId);
+      memo = ?ledgerMemo("Arcade fee: " # gameId);
       created_at_time = null;
     });
     switch (result) {
@@ -6618,7 +6624,7 @@ persistent actor Gamerholic {
                 to = { owner = Principal.fromActor(Gamerholic); subaccount = ?sub };
                 amount = amt;
                 fee = ?info.fee;
-                memo = ?Text.encodeUtf8(id);
+                memo = ?ledgerMemo(id);
                 created_at_time = ?Nat64.fromNat(Int.abs(Time.now()));
                 spender_subaccount = null
               });
@@ -6648,7 +6654,7 @@ persistent actor Gamerholic {
                 to = { owner = Principal.fromActor(Gamerholic); subaccount = ?sub };
                 amount = amt;
                 fee = ?info.fee;
-                memo = ?Text.encodeUtf8(id # "_opp");
+                memo = ?ledgerMemo(id # "_opp");
                 created_at_time = ?Nat64.fromNat(Int.abs(Time.now()));
                 spender_subaccount = null
               });
@@ -6679,7 +6685,7 @@ persistent actor Gamerholic {
                 to = { owner = Principal.fromActor(Gamerholic); subaccount = ?sub };
                 amount = amt;
                 fee = ?info.fee;
-                memo = ?Text.encodeUtf8(id);
+                memo = ?ledgerMemo(id);
                 created_at_time = ?Nat64.fromNat(Int.abs(Time.now()));
                 spender_subaccount = null
               });
@@ -6710,7 +6716,7 @@ persistent actor Gamerholic {
                 to = { owner = Principal.fromActor(Gamerholic); subaccount = ?sub };
                 amount = amt;
                 fee = ?info.fee;
-                memo = ?Text.encodeUtf8(memoText);
+                memo = ?ledgerMemo(memoText);
                 created_at_time = ?Nat64.fromNat(Int.abs(Time.now()));
                 spender_subaccount = null
               });
@@ -12108,7 +12114,7 @@ persistent actor Gamerholic {
       to = { owner = Principal.fromActor(Gamerholic); subaccount = ?tableSub };
       amount = amount;
       fee = ?fee;
-      memo = ?Text.encodeUtf8("Poker buy-in: " # id);
+      memo = ?ledgerMemo("Poker buy-in: " # id);
       created_at_time = null;
     });
     switch (result) { case (#Ok(_)) { true }; case (#Err(_)) { false } }

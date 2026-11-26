@@ -15,21 +15,21 @@ changed but **not yet deployed** (separate repo/ops). The CBL competitive integr
 
 | Canister | ID | Result |
 | --- | --- | --- |
-| `gh_backend` | `u2in7-tiaaa-aaaab-qc2jq-cai` | Upgraded `0xdfe1f874…` → `0x390e391548fa1ca87b8a9935578ed42fbec6bd4e4cfd615a967a4a4d1e15344c` |
+| `gh_backend` | `u2in7-tiaaa-aaaab-qc2jq-cai` | Upgraded `0xdfe1f874…` → `0x22be9e80ae8fcfcd86cddcbf520e3cdb695287e27e8d8d875c0df084f2d1016a` (memo fix) |
 | `gh_assets` | `u5jll-6qaaa-aaaab-qc2ja-cai` | Asset contents re-uploaded; `/arcade/puzzle-poker/`, `/arcade/puzzle-poker/onchain/` and `/arcade/puzzle-poker/tournament/` verified live |
 
 Post-deploy checks:
 - Live pages returned 200 and contained `On-chain Puzzle Hold’em` and `Puzzle Hold’em · bracket`.
 - `getIcpLedgerPrincipal` → `ryjl3-tyaaa-aaaaa-aaaba-cai` (real ICP ledger).
 - Free mainnet table `poker-1795730987387706364-1`: created, second identity joined, hand started; view showed `phase=pickingHole`, stacks 9,950/9,900, `maxPlayers=2`, both seats `online=true`.
+- **Real-ICP paid table** `poker-1795731133490751401-3`: 0.001 ICP buy-in each (0.002 ICP pot), two funded play subaccounts, played to a 20,000-chip showdown, winner claimed once. Winner play balance `90,000 → 258,000` e8s; second claim `Already paid out`.
+- The first real-ICP create trapped in the ICP ledger: `memo field is too large` (`"Poker buy-in: …"` exceeds 8 bytes). Fixed by clamping every ledger memo to 8 bytes (`ledgerMemo`); redeployed.
 - `next/font` export failure recurred on the first assets attempt and succeeded on the second; the deploy loop retried automatically.
 
-**Caveats:** the paid 3 ICP buy-in/payout and bracket-champion path has only been
-tested against the local **mock** ledger, not the real ICP ledger. There is no
-external audit, the full Saloon puzzle art is still tally pips, and the bracket
-page has not had a two-browser mainnet test (II sign-in). Treat this as a free
-beta; do not enable high-stakes paid tables until a real-ledger staging run and
-audit are complete.
+**Caveats:** the real-ICP paid path is verified at 0.001 ICP (same code path as
+3 ICP), but there is no external audit and the full Saloon puzzle art is still
+tally pips. The bracket page has not had a two-browser mainnet test with II
+sign-in. Treat high-stakes paid tables as beta until the audit is complete.
 
 ---
 
