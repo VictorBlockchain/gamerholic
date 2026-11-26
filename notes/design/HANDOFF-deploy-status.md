@@ -20,6 +20,10 @@ changed but **not yet deployed** (separate repo/ops). The CBL competitive integr
 
 Post-deploy checks: `getCblPlayerLabel` → `""` (demo mode), `getCblInsertPolicy` → **$0.25 / $5.00-per-ICP / 0.05 ICP (5,000,000 e8s), not paused**, `getCblBracket("nope")` → empty bracket. The new home showcase copy and the cabinet's picker/demo bundle are present in the deployed chunks.
 
+**Practice-polish update — 2026-11-25 23:20 EST** (commit `3fcc9f0`, assets only; `gh_backend` unchanged)
+- `gh_assets` redeployed: split defensive controls (Space Shoot, X Block, F Steal, Q Switch, G Trick Pass), travelling `passFlight` with interceptions, rebound by movement, CPU rematch in the pause menu, and the supporting touch layouts/CSS.
+- Verified live: `/cbl/index.html` (`Trick Pass`, `X · Block`, `F · Steal`, `cpu-rematch`), `/cbl/game.js` (`passFlight`, `trickpass`), `/cbl/mobile.js` (`actionButtons.block`, `cpu-rematch`, `passFlight`), `/cbl/court.css` rematch styling, and `/arcade/cbl/` 200.
+
 **Practice-launch update — 2026-11-25 22:55 EST** (commit `75199a1`, assets only; `gh_backend` unchanged)
 - `gh_assets` rebuilt and redeployed: practice-only court client (competitive actions disabled, no court WebSocket, practice notice), CPU difficulty Rookie/Pro/All-Star, Rebound control, shot/inbound clock warnings, layout-aware touch controls and the rotated portrait court; showcase gains the Assets-As-Attributes wallet demo, "Choose your court" and roster sections.
 - Verified live: `/arcade/cbl/about/` markers (`Inside a baller’s wallet`, `Choose your court`, `Attribute tokens`), `/cbl/index.html` (`CPU difficulty`, `practice-notice`, rebound control), `/cbl/mobile.js` (`rotatedCourt`), and the showcase chunk in the deployed bundle.
