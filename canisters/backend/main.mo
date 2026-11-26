@@ -2165,6 +2165,18 @@ persistent actor Gamerholic {
   
   // Debit room challenge entry fee from user's deposit subaccount to room subaccount (escrow)
   public shared({ caller }) func debitRoomChallengeEntryFeeNativeICP(roomId : Text, challengeId : ChallengeId, amount : Nat) : async Bool {
+    // The debit must match the table's published buy-in. Previously the caller
+    // chose the amount and joinRoomChallenge added entryFee to the prize pool
+    // without checking that anything was paid.
+    switch (roomChallengeInfo.get(challengeId)) {
+      case null { return false };
+      case (?chal) {
+        if (chal.roomId != roomId) { return false };
+        if (chal.status != 1) { return false };
+        if (chal.entryFee == 0 or amount != chal.entryFee) { return false };
+        if (chal.participantCount >= chal.maxPlayers) { return false };
+      };
+    };
     let ledger = icrc1LedgerActor();
     let userSub = subaccountForPrincipal(caller);
     let roomSub = subaccountForRoom(roomId);
@@ -2195,6 +2207,8 @@ persistent actor Gamerholic {
       case (#Ok(_)) {
         // Record the funding principal for room payout authorization (room subaccount shared by challenges)
         addUniquePrincipal("room:" # roomId, caller);
+        // A paid seat must be funded by the same caller that takes it.
+        addUniquePrincipal("rchal-funded:" # challengeId, caller);
         return true;
       };
       case (#Err(_)) {
@@ -2583,9 +2597,10 @@ persistent actor Gamerholic {
           case (?hp) { Principal.equal(hp, caller) };
           case null { Principal.toText(caller) == t.creator };
         };
-        let isPlayer = hasJoined(tournamentId, caller) or hasPrincipalIn("tour:" # tournamentId, caller);
-        if (not isAdminCaller(caller) and not isHost and not isPlayer) {
-          return { ok = false; err = "Unauthorized — only tournament host, a joined player, or admin may pay out"; transfers = 0; amounts = emptyAmounts() };
+        // Only the recorded host or an admin may choose the winner split. Letting any
+        // joined player supply the list let a participant name themselves at 100%.
+        if (not isAdminCaller(caller) and not isHost) {
+          return { ok = false; err = "Unauthorized — only the tournament host or admin may pay out"; transfers = 0; amounts = emptyAmounts() };
         };
 
         // Winners must be real participants (joined or funded) of this tournament, except
@@ -2600,8 +2615,8 @@ persistent actor Gamerholic {
           };
           totalBps += pctBps;
         };
-        if (totalBps > 10000) {
-          return { ok = false; err = "Winner splits exceed 100%"; transfers = 0; amounts = emptyAmounts() };
+        if (totalBps != 10000) {
+          return { ok = false; err = "Winner splits must total 100%"; transfers = 0; amounts = emptyAmounts() };
         };
         if (not isAdminCaller(caller)) {
           for ((wp, _) in winners.vals()) {
@@ -5326,13 +5341,19 @@ persistent actor Gamerholic {
     await submitScoreEx(id, p1, p2, "", false)
   };
 
-  public func submitScoreEx(id : ChallengeId, p1 : Nat, p2 : Nat, reporter : Address, isFinal : Bool) : async Bool {
+  public shared({ caller }) func submitScoreEx(id : ChallengeId, p1 : Nat, p2 : Nat, reporter : Address, isFinal : Bool) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
         if (c.status != 2 and c.status != 3) { return false }; // in progress or resubmit pending
         if (c.cancelRequester != "") { return false }; // pause while cancel pending
         if (c.currentParticipants < 2) { return false };
+        // The caller must be the seat being reported, or an admin. Before this,
+        // any caller could pass a non-player reporter string and auto-settle.
+        let callerIsSeat = isSeatCaller(c, id, reporter, caller);
+        let callerIsAdmin = isAdminCaller(caller);
+        let callerIsMonitor = c.monitor != "" and reporter == c.monitor and callerIsAdmin;
+        if (not callerIsSeat and not callerIsMonitor and not callerIsAdmin) { return false };
         let now = Nat64.fromNat(Int.abs(Time.now()));
         // Official report (monitor or non-player) settles immediately — no confirm
         let isPlayerReporter = reporter == c.creator or reporter == c.opponent;
@@ -5353,12 +5374,13 @@ persistent actor Gamerholic {
     }
   };
 
-  public func confirmScore(id : ChallengeId, confirmer : Address) : async Bool {
+  public shared({ caller }) func confirmScore(id : ChallengeId, confirmer : Address) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
       case (?c) {
         if (c.status != 3) { return false }; // Not scored
         if (confirmer == c.scoreReporter) { return false }; // Other party confirms
+        if (not isSeatCaller(c, id, confirmer, caller) and not isAdminCaller(caller)) { return false };
         let now = Nat64.fromNat(Int.abs(Time.now()));
         // Confirm always settles the match
         challenges.put(id, {
@@ -7633,7 +7655,7 @@ persistent actor Gamerholic {
   };
 
   // Room Challenge Functions
-  public func createRoomChallenge(
+  public shared({ caller }) func createRoomChallenge(
     creator : Address,
     roomId : RoomId,
     gameType : Text,
@@ -7691,6 +7713,8 @@ persistent actor Gamerholic {
           case null [];
         };
         roomChallenges.put(roomId, Array.append<ChallengeId>(existingChals, [id]));
+        // Remember who actually created this table, independent of the display address.
+        recordRoomSeat(id, "__table_creator__", caller);
         
         id
       };
@@ -7704,6 +7728,11 @@ persistent actor Gamerholic {
         if (chal.status != 1) { return false };
         // Table cap (free-for-all maxPlayers)
         if (chal.participantCount >= chal.maxPlayers) { return false };
+        // Paid tables only admit a caller that actually funded this seat.
+        if (chal.entryFee > 0 and not hasPrincipalIn("rchal-funded:" # challengeId, caller)) { return false };
+        // "__table_creator__" is the internal seat key that records the host
+        // principal; a player must not be able to take it.
+        if (user == "__table_creator__") { return false };
         
         for (p in chal.participants.vals()) {
           if (p == user) { return false };
@@ -7738,10 +7767,24 @@ persistent actor Gamerholic {
   };
 
   /// Game host starts the FFA once every seat is filled (not auto-join host).
-  public func startRoomChallenge(creator : Address, challengeId : ChallengeId) : async Bool {
+  public shared({ caller }) func startRoomChallenge(creator : Address, challengeId : ChallengeId) : async Bool {
     switch (roomChallengeInfo.get(challengeId)) {
       case (?chal) {
-        if (chal.creator != creator) { return false };
+        // The display address is public; the caller must be the recorded table
+        // creator (or the room creator / admin) to start a money table.
+        ignore creator;
+        let tableCreator = roomSeatPrincipal(challengeId, "__table_creator__");
+        let callerIsTableCreator = switch (tableCreator) {
+          case (?p) { Principal.equal(p, caller) };
+          case null { Principal.toText(caller) == chal.creator };
+        };
+        let callerIsRoomCreator = switch (roomCreatorGet(chal.roomId)) {
+          case (?p) { Principal.equal(p, caller) };
+          case null { false };
+        };
+        if (not callerIsTableCreator and not callerIsRoomCreator and not isAdminCaller(caller)) {
+          return false;
+        };
         // Full table only — free-for-all, not a bracket
         if (chal.participantCount < chal.maxPlayers) { return false };
         if (chal.participantCount < 2) { return false };
@@ -7761,20 +7804,27 @@ persistent actor Gamerholic {
     }
   };
 
-  public func recordRoomChallengeWinner(
+  public shared({ caller }) func recordRoomChallengeWinner(
     reporter : Address,
     challengeId : ChallengeId,
     winner : Address
   ) : async Bool {
     switch (roomChallengeInfo.get(challengeId)) {
       case (?chal) {
-        if (chal.creator != reporter) {
-          switch (rooms.get(chal.roomId)) {
-            case (?room) {
-              if (room.creator != reporter) { return false };
-            };
-            case null { return false };
-          };
+        // Bind the report to the actual caller, not the public display address.
+        // The reporter parameter is kept for compatibility with existing clients.
+        ignore reporter;
+        let tableCreator = roomSeatPrincipal(challengeId, "__table_creator__");
+        let callerIsTableCreator = switch (tableCreator) {
+          case (?p) { Principal.equal(p, caller) };
+          case null { Principal.toText(caller) == chal.creator };
+        };
+        let callerIsRoomCreator = switch (roomCreatorGet(chal.roomId)) {
+          case (?p) { Principal.equal(p, caller) };
+          case null { false };
+        };
+        if (not callerIsTableCreator and not callerIsRoomCreator and not isAdminCaller(caller)) {
+          return false;
         };
         
         if (chal.status != 2) { return false };
@@ -8309,10 +8359,17 @@ persistent actor Gamerholic {
   public query func getTeamTournaments(teamId : TeamId) : async [TournamentId] { switch (teamTournaments.get(teamId)) { case (?tournaments) tournaments; case null [] } };
   public query func listTeams() : async [(TeamId, TeamInfo)] { Iter.toArray(teams.entries()) };
 
-  public func disputeChallenge(id : ChallengeId, _reason : Text) : async Bool {
+  public shared({ caller }) func disputeChallenge(id : ChallengeId, _reason : Text) : async Bool {
     switch (challenges.get(id)) {
       case null { false };
-      case (?c) { challenges.put(id, { c with status = 5 }); true }
+      case (?c) {
+        let monitorOk = c.monitor != "" and Principal.toText(caller) == c.monitor;
+        if (not isChallengeParticipantCaller(c, id, caller) and not monitorOk and not isAdminCaller(caller)) {
+          return false;
+        };
+        challenges.put(id, { c with status = 5 });
+        true
+      }
     }
   };
 

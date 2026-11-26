@@ -28,6 +28,15 @@
     "match": "cbl/index.html",
     "headers": { "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'" },
   },
+  // Arcade cabinets are embedded same-origin, so their HTML must allow framing.
+  {
+    "match": "puzzle-poker/index.html",
+    "headers": { "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'" },
+  },
+  {
+    "match": "dominos-fives/index.html",
+    "headers": { "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'" },
+  },
   // Required for Internet Identity derivationOrigin across domain + canister URLs
   {
     "match": ".well-known/ii-alternative-origins",

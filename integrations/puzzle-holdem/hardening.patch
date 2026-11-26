@@ -1,0 +1,171 @@
+diff -ruN patch-a/src/engine/index.ts patch-b/src/engine/index.ts
+--- a/src/engine/index.ts	2026-11-26 14:25:38
++++ b/src/engine/index.ts	2026-11-26 14:25:41
+@@ -4,4 +4,4 @@
+ export * from "./eval";
+ export * from "./puzzles";
+ export * from "./ai";
+-export { reducer, createLobby, chipSum, normalizeConfig, buildSeats, autoUntilHuman, actorPrompt, scaleBlinds, blindsForHand } from "./reducer";
++export { reducer, createLobby, newSeed, chipSum, normalizeConfig, buildSeats, autoUntilHuman, actorPrompt, scaleBlinds, blindsForHand } from "./reducer";
+diff -ruN patch-a/src/engine/reducer.ts patch-b/src/engine/reducer.ts
+--- a/src/engine/reducer.ts	2026-11-26 14:25:38
++++ b/src/engine/reducer.ts	2026-11-26 14:25:41
+@@ -238,9 +238,25 @@
+   }
+ }
+ 
++/**
++ * Cryptographically random seed for a local table. Paid/hosted tables must pass
++ * a seed generated and committed by the authoritative host instead; a wall-clock
++ * seed is guessable and must never be used for wagering.
++ */
++export function newSeed(): string {
++  const bytes = new Uint8Array(16);
++  const webCrypto = typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
++  if (webCrypto?.getRandomValues) {
++    webCrypto.getRandomValues(bytes);
++  } else {
++    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
++  }
++  return `saloon-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
++}
++
+ function freshTable(config: GameConfig): GameState {
+   const full = normalizeConfig(config);
+-  const seed = full.seed || `saloon-${Date.now().toString(36)}`;
++  const seed = full.seed || newSeed();
+   const lobby = createLobby({ ...full, seed });
+   return { ...lobby, seed, rng: hashSeed(seed), config: { ...full, seed } };
+ }
+diff -ruN patch-a/src/host/types.ts patch-b/src/host/types.ts
+--- a/src/host/types.ts	2026-11-26 14:25:38
++++ b/src/host/types.ts	2026-11-26 14:25:41
+@@ -144,6 +144,16 @@
+   /** Chair this client may grab and bet for. Defaults to 0 in local mode, and to none in host mode. */
+   interactiveSeat?: number | null;
+   seed?: string;
++  /**
++   * Origin that receives the host `postMessage` events. Defaults to this
++   * document's own origin; set it explicitly for a cross-origin embed.
++   */
++  parentOrigin?: string;
++  /**
++   * Accept HYDRATE snapshots from the embedding host. Off by default: a
++   * snapshot replaces stacks, cards and history wholesale.
++   */
++  allowHydrate?: boolean;
+   aiDelayMs?: number;
+   /**
+    * Pixels to keep clear at the bottom for a host overlay (chat bar, tab bar).
+diff -ruN patch-a/src/ui/GameApp.tsx patch-b/src/ui/GameApp.tsx
+--- a/src/ui/GameApp.tsx	2026-11-26 14:25:38
++++ b/src/ui/GameApp.tsx	2026-11-26 14:25:41
+@@ -1,8 +1,8 @@
+ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+ import { chooseBoardCard, chooseHoleCard } from "../engine/ai";
+ import { cardCode, cardLabel } from "../engine/cards";
+-import { createLobby, reducer } from "../engine/reducer";
+-import type { BetKind, GameConfig, GameState } from "../engine/types";
++import { createLobby, newSeed, reducer } from "../engine/reducer";
++import type { BetKind, GameAction, GameConfig, GameState } from "../engine/types";
+ import { sceneState } from "../dev/scenes";
+ import type { ChipDelta, GameOverEvent, HandCompleteEvent, MountOptions, PlayerIdentity } from "../host/types";
+ import { createLocalAdapter } from "../host/local";
+@@ -38,10 +38,11 @@
+   return q.has("freeze") || ["hole", "flop", "turn", "river", "showdown", "bet", "flopbet", "cpupick", "nine"].includes(q.get("scene") || "");
+ }
+ 
+-function postParent(message: unknown) {
++function postParent(message: unknown, origin: string) {
+   if (typeof window === "undefined") return;
+   if (window.parent === window) return;
+-  window.parent.postMessage(message, "*");
++  // Never broadcast the seed/transcript to an arbitrary embedding origin.
++  window.parent.postMessage(message, origin || window.location.origin);
+ }
+ 
+ function money(n: number): string {
+@@ -68,7 +69,11 @@
+   const adapter = useMemo(() => options.adapter ?? createLocalAdapter(), [options.adapter]);
+   const tableId = options.tableId ?? "local-table";
+   const frozen = useMemo(frozenScene, []);
+-  const [state, dispatch] = useReducer(reducer, undefined, () => {
++  const [state, dispatch] = useReducer(
++    (prev: GameState, action: GameAction) =>
++      action.type === "HYDRATE" && !options.allowHydrate ? prev : reducer(prev, action),
++    undefined,
++    () => {
+     const scene = queryScene();
+     if (scene) return scene;
+     const who = adapter.getIdentity();
+@@ -145,7 +150,7 @@
+   }, [state, bridge]);
+ 
+   useEffect(() => {
+-    postParent({ type: "gamerholic:ready", game: "puzzle-holdem" });
++    postParent({ type: "gamerholic:ready", game: "puzzle-holdem" }, options.parentOrigin ?? window.location.origin);
+     const onMsg = (event: MessageEvent) => {
+       const data = event.data as { type?: string; principal?: string; displayName?: string; avatarUrl?: string } | null;
+       if (!data || data.type !== "gamerholic:init") return;
+@@ -240,14 +245,14 @@
+       seenHand.current = state.handId;
+       const event = handEvent(state, options, tableId);
+       adapter.onHandComplete?.(event);
+-      postParent({ type: "puzzle-holdem:hand", ...event });
++      postParent({ type: "puzzle-holdem:hand", ...event }, options.parentOrigin ?? window.location.origin);
+     }
+     if (state.phase === "game_over" && !seenOver.current) {
+       seenOver.current = true;
+       const event = overEvent(state, options, tableId);
+       adapter.onGameOver?.(event);
+-      postParent({ type: "puzzle-holdem:over", ...event });
+-      postParent({ type: "gamerholic:end", score: event.humanDelta });
++      postParent({ type: "puzzle-holdem:over", ...event }, options.parentOrigin ?? window.location.origin);
++      postParent({ type: "gamerholic:end", score: event.humanDelta }, options.parentOrigin ?? window.location.origin);
+       void adapter.requestPayout?.({
+         tableId,
+         roomId: options.roomId,
+@@ -428,7 +433,7 @@
+         bigBlind: bb,
+         heroName: (who.displayName || name || "You").slice(0, 16),
+         heroPrincipal: who.principal,
+-        seed: next?.seed || options.seed || `saloon-${Date.now().toString(36)}`,
++        seed: next?.seed || options.seed || newSeed(),
+         startingChips: options.startingChips ?? stack,
+         seats: options.seats,
+         blindSchedule: options.blindSchedule,
+@@ -446,7 +451,7 @@
+         opponents: config.opponents,
+         identity: { displayName: config.heroName, principal: who.principal, avatarUrl: who.avatarUrl },
+       });
+-      postParent({ type: "puzzle-holdem:start", tableId, seed: config.seed });
++      postParent({ type: "puzzle-holdem:start", tableId, seed: config.seed }, options.parentOrigin ?? window.location.origin);
+     } finally {
+       setBusy(false);
+     }
+@@ -806,7 +811,7 @@
+                 })}
+             </div>
+             <div className="ph-row-btns">
+-              <button type="button" className="ph-btn ph-raise" onClick={() => void dealIn({ seed: `saloon-${Date.now().toString(36)}` })}>
++              <button type="button" className="ph-btn ph-raise" onClick={() => void dealIn({ seed: newSeed() })}>
+                 Play again
+               </button>
+             </div>
+diff -ruN patch-a/tests/engine.test.ts patch-b/tests/engine.test.ts
+--- a/tests/engine.test.ts	2026-11-26 14:25:38
++++ b/tests/engine.test.ts	2026-11-26 14:25:40
+@@ -628,3 +628,13 @@
+     expect(chenScore(parseCard("Ah"), parseCard("Kh"))).toBeGreaterThan(chenScore(parseCard("Ah"), parseCard("7d")));
+   });
+ });
++
++describe("table seed", () => {
++  it("uses fresh entropy instead of the wall clock when no host seed is supplied", () => {
++    const a = start({ seed: undefined });
++    const b = start({ seed: undefined });
++    expect(a.seed).toMatch(/^saloon-[0-9a-f]{32}$/);
++    expect(b.seed).toMatch(/^saloon-[0-9a-f]{32}$/);
++    expect(a.seed).not.toBe(b.seed);
++  });
++});

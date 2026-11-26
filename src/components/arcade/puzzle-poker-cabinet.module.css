@@ -1,0 +1,148 @@
+/* Puzzle Hold'em cabinet — framed on desktop, full-viewport portrait on phones. */
+
+.cabinet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1220px;
+  margin: 1rem auto 2rem;
+  overflow: hidden;
+  border: 1px solid #543b5d;
+  border-radius: 16px;
+  background: #140c09;
+}
+
+.controls {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid #3a2a24;
+  background: #1b120d;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  color: #ecddca;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.back:hover {
+  color: #ffd79a;
+}
+
+.title {
+  overflow: hidden;
+  color: #f4e7d6;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fullscreenButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid #6d513c;
+  border-radius: 10px;
+  background: #2a1a12;
+  color: #f4e7d6;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fullscreenButton:hover {
+  background: #372216;
+}
+
+.controlsSpacer {
+  width: 1.5rem;
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  height: clamp(700px, 84vh, 960px);
+  border: 0;
+  background: #140c09;
+}
+
+/* Browser fullscreen: drop the frame and give the table every pixel. */
+.cabinet:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.cabinet:fullscreen .frame {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+/* Phones: the cabinet owns the viewport so the table is portrait full screen. */
+@media (max-width: 767px) {
+  .cabinet {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    height: 100vh;
+    height: 100dvh;
+    max-width: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .controls {
+    flex: 0 0 auto;
+    padding:
+      max(6px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      6px
+      max(10px, env(safe-area-inset-left));
+  }
+
+  .back {
+    padding: 0.3rem 0.5rem 0.3rem 0.3rem;
+    border-radius: 999px;
+    background: rgba(20, 12, 9, 0.6);
+  }
+
+  .title {
+    flex: 1;
+    padding: 0 0.4rem;
+    font-size: 0.9rem;
+    text-align: center;
+  }
+
+  .fullscreenButton {
+    padding: 0.42rem;
+    border-radius: 999px;
+  }
+
+  .fullscreenButton .fullscreenLabel {
+    display: none;
+  }
+
+  .frame {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+}

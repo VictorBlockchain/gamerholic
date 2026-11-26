@@ -187,6 +187,18 @@ export function ArcadeView() {
           </Text>
         </Link>
       </GhSurface>
+      <GhSurface>
+        <Link id="puzzle-poker" href="/arcade/puzzle-poker/" style={{ display: "block", padding: "1.25rem" }}>
+          <HStack gap="2" mb="1" flexWrap="wrap">
+            <Heading size="lg">Puzzle Hold’em</Heading>
+            <GhBadge tone="brand">Card puzzle</GhBadge>
+          </HStack>
+          <Text>
+            Skill-based Texas Hold’em: grab cards off the moving puzzle rail, read the board,
+            and outplay the table. Full-screen portrait on mobile.
+          </Text>
+        </Link>
+      </GhSurface>
       {/* Approval value strip — same glass grid language as visitor home */}
       <Box>
         <Text
