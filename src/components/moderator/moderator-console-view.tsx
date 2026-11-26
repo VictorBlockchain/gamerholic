@@ -98,6 +98,11 @@ import {
   type PlatformProfileRoleRow,
 } from "@/lib/supabase/profile";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
+import {
+  loadPokerIssues,
+  resolvePokerIssue,
+  type PokerIssue,
+} from "@/lib/ic/poker-service";
 
 type TabId =
   | "overview"
@@ -106,6 +111,7 @@ type TabId =
   | "roles"
   | "penalties"
   | "fees"
+  | "poker"
   | "shop";
 
 /**
@@ -719,6 +725,12 @@ export function ModeratorConsoleView() {
                   onFinalize={onFinalize}
                 />
               ),
+            },
+            {
+              value: "poker",
+              label: "Poker issues",
+              icon: <Joystick size={14} />,
+              content: <PokerIssuesPanel identity={identity} />,
             },
             {
               value: "moderators",
@@ -2744,4 +2756,101 @@ function FeesPanel({
       </Box>
     </VStack>
   );
+}
+
+
+function PokerIssuesPanel({ identity }: { identity: import("@dfinity/agent").Identity | null }) {
+  const [issues, setIssues] = useState<PokerIssue[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      setIssues(await loadPokerIssues(identity));
+    } catch {
+      setIssues([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [identity]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const resolve = async (id: string) => {
+    setBusyId(id);
+    try {
+      if (await resolvePokerIssue(id, identity)) await reload();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <HStack gap="2" py="phi4">
+        <GhSpinner />
+        <Text fontSize="sm" color="fg.muted">
+          Loading reported poker issues…
+        </Text>
+      </HStack>
+    );
+  }
+
+  if (!issues.length) {
+    return (
+      <GhEmptyState
+        icon={Joystick}
+        title="No poker issues reported"
+        description="Issue reports from paid on-chain tables appear here with the game id and note."
+      />
+    );
+  }
+
+  return (
+    <VStack align="stretch" gap="2">
+      {issues.map((issue) => (
+        <GhSurface key={issue.id} variant="glass" p="phi3">
+          <HStack justify="space-between" align="flex-start" wrap="wrap" gap="2">
+            <Box>
+              <HStack gap="2" wrap="wrap">
+                <GhBadge tone={issue.resolved ? "muted" : "live"}>
+                  {issue.resolved ? "resolved" : "open"}
+                </GhBadge>
+                <Text fontFamily="mono" fontSize="xs">
+                  {issue.tableId}
+                </Text>
+                <Text fontSize="xs" color="fg.muted">
+                  {stableTime(issue.at)} · {shortAddr(issue.reporter, 10)}
+                </Text>
+              </HStack>
+              <Text fontSize="sm" mt="1" whiteSpace="pre-wrap">
+                {issue.note}
+              </Text>
+            </Box>
+            {!issue.resolved ? (
+              <GhButton
+                size="sm"
+                variant="soft"
+                disabled={busyId === issue.id}
+                onClick={() => void resolve(issue.id)}
+              >
+                Resolve
+              </GhButton>
+            ) : null}
+          </HStack>
+        </GhSurface>
+      ))}
+    </VStack>
+  );
+}
+
+function stableTime(ms: number): string {
+  try {
+    return new Date(ms).toLocaleString();
+  } catch {
+    return "unknown time";
+  }
 }

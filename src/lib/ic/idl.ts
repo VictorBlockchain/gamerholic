@@ -273,6 +273,18 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     status: I.Nat,
     reveal: I.Vec(I.Vec(I.Nat8)),
     entryFee: I.Nat,
+    smallBlind: I.Nat,
+    bigBlind: I.Nat,
+    blindLevel: I.Nat64,
+    nextBlindInMs: I.Nat64,
+  });
+  const PokerIssue = I.Record({
+    id: I.Text,
+    tableId: I.Text,
+    reporter: I.Principal,
+    at: I.Nat64,
+    note: I.Text,
+    resolved: I.Bool,
   });
   const PokerTableSummary = I.Record({
     id: I.Text,
@@ -283,6 +295,10 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     winner: I.Opt(I.Nat8),
     handNo: I.Nat,
     entryFee: I.Nat,
+    smallBlind: I.Nat,
+    bigBlind: I.Nat,
+    blindLevel: I.Nat64,
+    nextBlindInMs: I.Nat64,
   });
 
   return I.Service({
@@ -970,6 +986,9 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
       [],
     ),
     cancelPokerTable: I.Func([I.Text], [I.Bool], []),
+    reportPokerIssue: I.Func([I.Text, I.Text], [I.Bool], []),
+    getPokerIssues: I.Func([], [I.Vec(PokerIssue)], ["query"]),
+    resolvePokerIssue: I.Func([I.Text], [I.Bool], []),
     getPokerTableView: I.Func([I.Text], [I.Opt(PokerTableView)], ["query"]),
     getPokerTableSummary: I.Func(
       [I.Text],

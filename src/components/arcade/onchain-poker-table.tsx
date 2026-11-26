@@ -24,6 +24,7 @@ import {
   joinPokerTable,
   loadPokerTableSummary,
   loadPokerTableView,
+  reportPokerIssue,
   startPokerHand,
   submitPokerBet,
   submitPokerPick,
@@ -103,7 +104,10 @@ export default function OnchainPokerTable() {
   const [summary, setSummary] = useState<PokerTableSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [amount, setAmount] = useState("40");
+  const [amount, setAmount] = useState("100");
+  const [buyIn, setBuyIn] = useState("3");
+  const [issueNote, setIssueNote] = useState("");
+  const [issueMsg, setIssueMsg] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -154,7 +158,7 @@ export default function OnchainPokerTable() {
 
   const create = () =>
     act(async () => {
-      const id = await createPokerTable(3, identity);
+      const id = await createPokerTable(Number(buyIn) || 0, identity);
       setTableId(id);
       window.history.replaceState(null, "", `?table=${encodeURIComponent(id)}`);
     }, "Could not create a table.");
@@ -183,6 +187,14 @@ export default function OnchainPokerTable() {
       if (!ok) throw new Error("Could not cancel this table");
       return true;
     }, "Could not cancel this table.");
+
+  const reportIssue = () =>
+    act(async () => {
+      const ok = await reportPokerIssue(tableId, issueNote.trim(), identity);
+      setIssueMsg(ok ? "Issue reported — admins can see it in the console." : "Could not report the issue.");
+      if (ok) setIssueNote("");
+      return ok;
+    }, "Could not report the issue.");
 
   const claimPrize = () =>
     act(async () => {
@@ -280,6 +292,16 @@ export default function OnchainPokerTable() {
                 the winner claims the pot once.
               </Text>
               <HStack wrap="wrap" gap="2">
+                <Input
+                  maxW="110px"
+                  value={buyIn}
+                  onChange={(e) => setBuyIn(e.target.value)}
+                  inputMode="decimal"
+                  aria-label="Buy-in ICP per player"
+                />
+                <Text fontSize="sm" color="fg.muted" alignSelf="center">
+                  ICP each · {(Number(buyIn) || 0) * 2} ICP pot
+                </Text>
                 <GhButton variant="prize" onClick={() => void create()} disabled={!isLoggedIn || busy}>
                   Create table
                 </GhButton>
@@ -310,8 +332,15 @@ export default function OnchainPokerTable() {
               <Flex justify="space-between" align="center" wrap="wrap" gap="2">
                 <HStack gap="2" wrap="wrap">
                   <Badge variant="outline" fontFamily="mono">
-                    {tableId}
+                    Game ID: {tableId}
                   </Badge>
+                  <GhButton
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => void navigator.clipboard.writeText(tableId)}
+                  >
+                    Copy
+                  </GhButton>
                   <Badge colorPalette="purple">{phaseLabel(view?.phase ?? summary?.phase ?? "")}</Badge>
                   {view ? (
                     <>
@@ -320,6 +349,10 @@ export default function OnchainPokerTable() {
                       </Badge>
                       <Badge variant="subtle">
                         {Number(view.entryFee) / 1e8} ICP each
+                      </Badge>
+                      <Badge variant="subtle">
+                        Blinds {view.smallBlind}/{view.bigBlind} · L{view.blindLevel + 1}
+                        {view.nextBlindInMs ? ` · next ${Math.max(1, Math.ceil(view.nextBlindInMs / 60000))}m` : ""}
                       </Badge>
                     </>
                   ) : null}
@@ -536,8 +569,38 @@ export default function OnchainPokerTable() {
                       </Text>
                       <Text fontSize="sm" color="fg.muted">
                         {seats[0]?.stack} / {seats[1]?.stack} chips ·{" "}
-                        {view.status === 2 ? "table over" : "next hand ready"}
+                        {view.status === 2 ? "match over — claim the pot once" : "next hand ready"}
                       </Text>
+                    </Box>
+                  ) : null}
+
+                  {view.entryFee > 0 ? (
+                    <Box borderTopWidth="1px" borderColor="whiteAlpha.200" pt="3">
+                      <Text fontSize="xs" fontWeight="bold" color="fg.muted" mb="1">
+                        REPORT A GAME ISSUE
+                      </Text>
+                      <HStack gap="2" wrap="wrap">
+                        <Input
+                          maxW="420px"
+                          placeholder="What went wrong? (fees, cards, clock, payout…)"
+                          value={issueNote}
+                          onChange={(e) => setIssueNote(e.target.value)}
+                          maxLength={500}
+                        />
+                        <GhButton
+                          variant="soft"
+                          size="sm"
+                          disabled={busy || issueNote.trim().length === 0}
+                          onClick={() => void reportIssue()}
+                        >
+                          Report issue
+                        </GhButton>
+                      </HStack>
+                      {issueMsg ? (
+                        <Text fontSize="xs" color="fg.muted" mt="1">
+                          {issueMsg}
+                        </Text>
+                      ) : null}
                     </Box>
                   ) : null}
                 </>

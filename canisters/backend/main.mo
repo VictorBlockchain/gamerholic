@@ -11361,16 +11361,32 @@ persistent actor Gamerholic {
     seedReveal : Text;
     entryFee : Nat;
     funded : [Bool];
+    blindBaseSb : Nat;
+    blindBaseBb : Nat;
+    blindIntervalNs : Nat64;
+    blindGrowthBps : Nat;
+    blindStartedAt : Nat64;
+  };
+
+  type PokerIssue = {
+    id : Text;
+    tableId : Text;
+    reporter : Principal;
+    at : Nat64;
+    note : Text;
+    resolved : Bool;
   };
 
   var pokerTables : [(PokerTableId, PokerTable)] = [];
   var pokerTableCounter : Nat = 0;
+  var pokerIssues : [PokerIssue] = [];
+  var pokerIssueCounter : Nat = 0;
 
-  let POKER_START_STACK : Nat = 5_000;
+  let POKER_START_STACK : Nat = 10_000;
   let POKER_TURN_NS : Nat64 = 300_000_000_000; // 5 min per action (prototype)
   let POKER_OFFER_SIZE : Nat = 52;
-  let POKER_SB : Nat = 25;
-  let POKER_BB : Nat = 50;
+  let POKER_SB : Nat = 50;
+  let POKER_BB : Nat = 100;
 
   private func pokerNow() : Nat64 { Nat64.fromNat(Int.abs(Time.now())) };
 
@@ -11703,12 +11719,38 @@ persistent actor Gamerholic {
     }
   };
 
+  private func pokerCurrentBlinds(t : PokerTable) : (Nat, Nat) {
+    if (t.blindStartedAt == 0) { return (t.blindBaseSb, t.blindBaseBb) };
+    let now = pokerNow();
+    if (now <= t.blindStartedAt) { return (t.blindBaseSb, t.blindBaseBb) };
+    let elapsed = now - t.blindStartedAt;
+    let level = elapsed / t.blindIntervalNs;
+    var sb = t.blindBaseSb;
+    var i : Nat64 = 0;
+    while (i < level and sb < 100_000) {
+      sb := (sb * t.blindGrowthBps) / 10000;
+      i += 1;
+    };
+    if (sb < 1) { sb := 1 };
+    (sb, sb * 2)
+  };
+
+  private func pokerBlindLevel(t : PokerTable) : Nat64 {
+    if (t.blindStartedAt == 0) { return 0 };
+    let now = pokerNow();
+    if (now <= t.blindStartedAt) { return 0 };
+    (now - t.blindStartedAt) / t.blindIntervalNs
+  };
+
   private func pokerBegin(t : PokerTable, seed : Blob) : PokerTable {
     let button = Nat8.fromNat(t.handNo % 2);
     let sb = Nat8.toNat(button);
     let bb = if (sb == 0) { 1 } else { 0 };
-    let sbAmt = if (t.stacks[sb] < POKER_SB) { t.stacks[sb] } else { POKER_SB };
-    let bbAmt = if (t.stacks[bb] < POKER_BB) { t.stacks[bb] } else { POKER_BB };
+    let blindsNow = pokerCurrentBlinds(t);
+    let sbBase = blindsNow.0;
+    let bbBase = blindsNow.1;
+    let sbAmt = if (t.stacks[sb] < sbBase) { t.stacks[sb] } else { sbBase };
+    let bbAmt = if (t.stacks[bb] < bbBase) { t.stacks[bb] } else { bbBase };
     let stacks0 = pnat(t.stacks, sb, t.stacks[sb] - sbAmt);
     let stacks1 = pnat(stacks0, bb, stacks0[bb] - bbAmt);
     let committed = [sbAmt, bbAmt];
@@ -11742,6 +11784,7 @@ persistent actor Gamerholic {
       picksNeeded = 4;
       transcript = Array.append(t.transcript, ["hand " # Nat.toText(t.handNo + 1) # " start"]);
       seedReveal = "";
+      blindStartedAt = if (t.blindStartedAt == 0) { pokerNow() } else { t.blindStartedAt };
     }
   };
 
@@ -11774,6 +11817,11 @@ persistent actor Gamerholic {
       let funded = await pokerDebitEntry(id, caller, entryFee);
       if (not funded) { return "Error: buy-in debit failed — deposit ICP to your play subaccount first" };
     };
+    // Random blind clock: 4–7 minutes, 25–50% growth per level.
+    let rb = await Random.blob();
+    let bytes = Blob.toArray(rb);
+    let intervalSec = 240 + (Nat8.toNat(bytes[0]) % 180);
+    let growth = 12_500 + (Nat8.toNat(bytes[1]) % 2_500);
     let t : PokerTable = {
       id = id;
       creator = caller;
@@ -11805,6 +11853,11 @@ persistent actor Gamerholic {
       seedReveal = "";
       entryFee = entryFee;
       funded = [true, false];
+      blindBaseSb = POKER_SB;
+      blindBaseBb = POKER_BB;
+      blindIntervalNs = Nat64.fromNat(intervalSec) * 1_000_000_000;
+      blindGrowthBps = growth;
+      blindStartedAt = 0;
     };
     pokerPut(t);
     id
@@ -11918,12 +11971,51 @@ persistent actor Gamerholic {
     }
   };
 
+  public shared({ caller }) func reportPokerIssue(tableId : Text, note : Text) : async Bool {
+    switch (pokerGet(tableId)) {
+      case null { return false };
+      case (?_) {};
+    };
+    if (note.size() == 0 or note.size() > 500) { return false };
+    pokerIssueCounter += 1;
+    let issue : PokerIssue = {
+      id = "pissue-" # Nat.toText(Int.abs(Time.now())) # "-" # Nat.toText(pokerIssueCounter);
+      tableId = tableId;
+      reporter = caller;
+      at = pokerNow();
+      note = note;
+      resolved = false;
+    };
+    pokerIssues := Array.append(pokerIssues, [issue]);
+    if (pokerIssues.size() > 2000) {
+      pokerIssues := Array.tabulate<PokerIssue>(2000, func(i) { pokerIssues[pokerIssues.size() - 2000 + i] });
+    };
+    true
+  };
+
+  public query({ caller }) func getPokerIssues() : async [PokerIssue] {
+    if (not isAdminCaller(caller)) { return [] };
+    pokerIssues
+  };
+
+  public shared({ caller }) func resolvePokerIssue(issueId : Text) : async Bool {
+    if (not isAdminCaller(caller)) { return false };
+    var found = false;
+    pokerIssues := Array.map<PokerIssue, PokerIssue>(pokerIssues, func(issue) {
+      if (issue.id == issueId) { found := true; { issue with resolved = true } } else { issue }
+    });
+    found
+  };
+
   public query func getPokerTableSummary(id : PokerTableId) : async ?{
-    id : Text; players : [Principal]; stacks : [Nat]; phase : Text; status : Nat; winner : ?Nat8; handNo : Nat; entryFee : Nat
+    id : Text; players : [Principal]; stacks : [Nat]; phase : Text; status : Nat; winner : ?Nat8; handNo : Nat; entryFee : Nat; smallBlind : Nat; bigBlind : Nat; blindLevel : Nat64; nextBlindInMs : Nat64
   } {
     switch (pokerGet(id)) {
       case null { null };
-      case (?t) { ?{ id = t.id; players = t.players; stacks = t.stacks; phase = t.phase; status = t.status; winner = t.winner; handNo = t.handNo; entryFee = t.entryFee } }
+      case (?t) {
+        let b = pokerCurrentBlinds(t);
+        ?{ id = t.id; players = t.players; stacks = t.stacks; phase = t.phase; status = t.status; winner = t.winner; handNo = t.handNo; entryFee = t.entryFee; smallBlind = b.0; bigBlind = b.1; blindLevel = pokerBlindLevel(t); nextBlindInMs = if (t.blindStartedAt == 0) { 0 } else { (t.blindIntervalNs - ((pokerNow() - t.blindStartedAt) % t.blindIntervalNs)) / 1_000_000 } }
+      }
     }
   };
 
@@ -11947,6 +12039,10 @@ persistent actor Gamerholic {
     status : Nat;
     reveal : [[PokerCard]];
     entryFee : Nat;
+    smallBlind : Nat;
+    bigBlind : Nat;
+    blindLevel : Nat64;
+    nextBlindInMs : Nat64;
   } {
     switch (pokerGet(id)) {
       case null { null };
@@ -11976,6 +12072,10 @@ persistent actor Gamerholic {
               status = t.status;
               reveal = reveal;
               entryFee = t.entryFee;
+              smallBlind = pokerCurrentBlinds(t).0;
+              bigBlind = pokerCurrentBlinds(t).1;
+              blindLevel = pokerBlindLevel(t);
+              nextBlindInMs = if (t.blindStartedAt == 0) { 0 } else { (t.blindIntervalNs - ((pokerNow() - t.blindStartedAt) % t.blindIntervalNs)) / 1_000_000 };
             }
           }
         }

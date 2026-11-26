@@ -25,6 +25,10 @@ export type PokerTableView = {
   status: number;
   reveal: number[][];
   entryFee: number;
+  smallBlind: number;
+  bigBlind: number;
+  blindLevel: number;
+  nextBlindInMs: number;
 };
 
 export type PokerTableSummary = {
@@ -36,6 +40,10 @@ export type PokerTableSummary = {
   winner: number | null;
   handNo: number;
   entryFee: number;
+  smallBlind: number;
+  bigBlind: number;
+  blindLevel: number;
+  nextBlindInMs: number;
 };
 
 type RawView = {
@@ -58,6 +66,10 @@ type RawView = {
   status: bigint;
   reveal: (Uint8Array | number[])[];
   entryFee: bigint;
+  smallBlind: bigint;
+  bigBlind: bigint;
+  blindLevel: bigint;
+  nextBlindInMs: bigint;
 };
 
 
@@ -70,6 +82,28 @@ type RawSummary = {
   winner: [] | [number | bigint];
   handNo: bigint;
   entryFee: bigint;
+  smallBlind: bigint;
+  bigBlind: bigint;
+  blindLevel: bigint;
+  nextBlindInMs: bigint;
+};
+
+export type PokerIssue = {
+  id: string;
+  tableId: string;
+  reporter: string;
+  at: number;
+  note: string;
+  resolved: boolean;
+};
+
+type RawIssue = {
+  id: string;
+  tableId: string;
+  reporter: { toText(): string };
+  at: bigint;
+  note: string;
+  resolved: boolean;
 };
 
 type PokerActor = {
@@ -83,6 +117,9 @@ type PokerActor = {
   cancelPokerTable: (id: string) => Promise<boolean>;
   getPokerTableView: (id: string) => Promise<[] | [RawView]>;
   getPokerTableSummary: (id: string) => Promise<[] | [RawSummary]>;
+  reportPokerIssue: (tableId: string, note: string) => Promise<boolean>;
+  getPokerIssues: () => Promise<RawIssue[]>;
+  resolvePokerIssue: (id: string) => Promise<boolean>;
 };
 
 function unwrap<T>(opt: [] | [T]): T | null {
@@ -118,6 +155,10 @@ function mapView(v: RawView): PokerTableView {
     status: num(v.status),
     reveal: v.reveal.map(bytes),
     entryFee: num(v.entryFee),
+    smallBlind: num(v.smallBlind),
+    bigBlind: num(v.bigBlind),
+    blindLevel: num(v.blindLevel),
+    nextBlindInMs: num(v.nextBlindInMs),
   };
 }
 
@@ -204,6 +245,10 @@ export async function loadPokerTableSummary(
     winner: raw.winner.length ? num(raw.winner[0]) : null,
     handNo: num(raw.handNo),
     entryFee: num(raw.entryFee),
+    smallBlind: num(raw.smallBlind),
+    bigBlind: num(raw.bigBlind),
+    blindLevel: num(raw.blindLevel),
+    nextBlindInMs: num(raw.nextBlindInMs),
   };
 }
 
@@ -221,4 +266,34 @@ export async function cancelPokerTable(
 ): Promise<boolean> {
   const actor = (await actorFor(identity)) as unknown as PokerActor;
   return (await actor.cancelPokerTable(id)) as boolean;
+}
+
+export async function reportPokerIssue(
+  tableId: string,
+  note: string,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = (await actorFor(identity)) as unknown as PokerActor;
+  return (await actor.reportPokerIssue(tableId, note)) as boolean;
+}
+
+export async function loadPokerIssues(identity?: Identity | null): Promise<PokerIssue[]> {
+  const actor = (await actorFor(identity)) as unknown as PokerActor;
+  const rows = (await actor.getPokerIssues()) as RawIssue[];
+  return rows.map((r) => ({
+    id: r.id,
+    tableId: r.tableId,
+    reporter: r.reporter.toText(),
+    at: Number(r.at / BigInt(1_000_000)),
+    note: r.note,
+    resolved: r.resolved,
+  }));
+}
+
+export async function resolvePokerIssue(
+  issueId: string,
+  identity?: Identity | null,
+): Promise<boolean> {
+  const actor = (await actorFor(identity)) as unknown as PokerActor;
+  return (await actor.resolvePokerIssue(issueId)) as boolean;
 }

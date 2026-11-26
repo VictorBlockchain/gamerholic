@@ -1,9 +1,10 @@
 # Puzzle Hold'em — on-chain referee design
 
-**Status:** phase 1 implemented in `gh_backend` (3 ICP heads-up sit-and-go,
-5,000-chip stacks, 52-card offers). This is the canister-dealer path that
-replaces host-reported results and player confirmations. See "Phase 1
-implementation" below for what is and is not live.
+**Status:** phase 1 implemented in `gh_backend` (heads-up sit-and-go, 10,000-chip
+stacks, 52-card offers, arbitrary ICP buy-in, randomized time-blind escalation,
+issue reports). This is the canister-dealer path that replaces host-reported
+results and player confirmations. See "Phase 1 implementation" below for what is
+and is not live.
 
 ---
 
@@ -21,7 +22,9 @@ The canister now owns a free heads-up table:
 | Match-capped bets, so there are no unmatched chips | `pokerApplyBet` |
 | All-in run-out: board picks continue, betting is skipped | `pokerApplyPick`, `pokerAdvance` |
 | 7-card evaluator, split pots | `pokerBest`, `pokerEval5`, `pokerEndHand` |
-| 3 ICP buy-in escrow per player; match payout only when one player owns all chips | `createPokerTable`, `joinPokerTable`, `claimPokerTablePrize` |
+| Arbitrary ICP buy-in per player; match payout only when one player owns all chips | `createPokerTable`, `joinPokerTable`, `claimPokerTablePrize` |
+| 10,000 chips, 50/100 base blinds, +25–50% every 4–7 minutes (randomized per table) | `pokerCurrentBlinds`, `blindGrowthBps`, `blindIntervalNs` |
+| Game id + paid-table issue report; admin console queue | `reportPokerIssue`, `getPokerIssues`, `PokerIssuesPanel` |
 | Cancel/refund before the match starts | `cancelPokerTable` |
 | Client page | `/arcade/puzzle-poker/onchain` |
 
@@ -31,11 +34,13 @@ stacks and a run-out to a 10,000/0 match, a third principal receiving `null`
 views, and a one-shot winner claim. The action clock is 5 minutes in the
 prototype.
 
-**Not built yet:** the paid path has not been exercised against a live ICP
-ledger locally (no ledger in the local replica), per-action or per-table cycle
-billing, the full Saloon puzzle art (offers are tally pips), commit–reveal,
-browser end-to-end tests, and a mainnet deploy. The design below is the target
-for those pieces.
+**Not built yet / production blockers:** 2–9 seat FFA tables (side pots, action
+order, eliminations), tournament/bracket orchestration, the paid path exercised
+against a live ICP ledger (no ledger in the local replica), per-action or
+per-table cycle billing, the full Saloon puzzle art (offers are tally pips),
+commit–reveal, browser end-to-end tests, an external audit, and a mainnet
+deploy. The current on-chain table is heads-up only; do not call the group-play
+mode production-ready yet.
 
 ---
 
