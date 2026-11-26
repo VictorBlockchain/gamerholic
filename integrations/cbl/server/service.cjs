@@ -187,7 +187,7 @@ async function message(ws,m){
   if(m.op==='profile'){
     if(r?.game)fail('Finish the match before changing your lineup.');
     const name=String(m.name||'').trim(),line=m.lineup;
-    if(!name||name.length>24||!Array.isArray(line)||line.length!==2||line[0]===line[1]||line.some(v=>!Number.isInteger(v)||v<1||v>3000))fail('Choose a name and two different roster IDs from 1 to 3,000.');
+    if(!name||name.length>24||!Array.isArray(line)||line.length!==2||line[0]===line[1]||line.some(v=>!Number.isInteger(v)||v<1||v>10000))fail('Choose a name and two different roster IDs from 1 to 10,000.');
     sql('UPDATE users SET name=?,lineup=? WHERE id=?').run(name,JSON.stringify(line),id);publicProfile(id);
     if(r){r.ready=[];save(r);publish(r);}return;
   }

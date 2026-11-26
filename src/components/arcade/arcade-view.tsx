@@ -180,12 +180,10 @@ export function ArcadeView() {
         <Link href="/arcade/cbl/" style={{ display: "block", padding: "1.25rem" }}>
           <HStack gap="2" mb="1" flexWrap="wrap">
             <Heading size="lg">CBL · Crypto Ballers League</Heading>
-            <GhBadge tone="live">Paid cabinet</GhBadge>
+            <GhBadge tone="brand">CPU demo</GhBadge>
           </HStack>
           <Text>
-            Arcade Run vs the CPU: insert $0.25 in ICP, post your points, and the
-            top ten players you fail to beat split the pot. Heads-up and Tournys
-            open from the challenge and tournament pages.
+            Practice against the CPU at Rookie, Pro, or All-Star difficulty. Competitive modes are paused during the collection launch.
           </Text>
         </Link>
       </GhSurface>

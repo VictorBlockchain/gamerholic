@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="court.css">
 </head>
 <body>
-<header><div class="wordmark"><b>CBL</b><span>CRYPTO BALLERS<br>LEAGUE</span></div><div class="tools"><button id="pause" hidden aria-label="Pause match">Ⅱ</button></div></header>
+<header><div class="wordmark"><b>CBL</b><span>CRYPTO BALLERS<br>LEAGUE</span></div></header>
 <main>
 <nav id="hubnav" aria-label="League"><button data-tab="play" aria-pressed="true">Play</button><button data-tab="cups">Tournys</button><button data-tab="locker">Locker</button><button data-tab="profile">Profile</button><button data-tab="league">League</button></nav>
 <div id="feed" role="status"></div>
@@ -16,11 +16,16 @@
 <section class="lobby" id="lobby">
   <section class="player"><div class="ticket">GAMERHOLIC.FUN <span>PRACTICE STARTER</span></div>
   <canvas id="portrait" width="240" height="162" aria-label="Selected player's appearance"></canvas>
-  <div class="pick"><button id="prev" aria-label="Previous player">‹</button><label>ROSTER ID <input id="pick" type="number" inputmode="numeric" min="1" max="3000" value="1"></label><button id="next" aria-label="Next player">›</button></div>
-  </section><section class="brief"><small>ARCADE BASKETBALL</small><h1>Hit the<br><em>court.</em></h1><div class="game-actions"><button id="run" class="primary"><span>Arcade Run</span><small>vs CPU</small></button><button id="host"><span>Heads Up</span><small>Create room</small></button><button id="rank">Ranked queue</button>
-<label class="join-box"><input id="invite" maxlength="8" placeholder="Room code" aria-label="Room code"><button id="join">Join</button></label><button id="start">CPU practice</button></div><details class="starter-info"><summary>Practice starter attributes</summary><p id="traits"></p><div id="stats"></div><p class="note">Practice token balances</p><button id="save" class="subtle">Save portrait</button></details></section>
+  <div class="pick"><button id="prev" aria-label="Previous player">‹</button><label>ROSTER ID <input id="pick" type="number" inputmode="numeric" min="1" max="10000" value="1"></label><button id="next" aria-label="Next player">›</button></div>
+  </section><section class="brief"><small>ARCADE BASKETBALL</small><h1>Hit the<br><em>court.</em></h1><div class="game-actions">
+<label class="cpu-difficulty" for="difficulty">CPU difficulty <select id="difficulty"><option value="rookie">Rookie</option><option value="pro" selected>Pro</option><option value="allstar">All-Star</option></select></label>
+<button id="start" class="primary">Practice vs CPU</button>
+<p id="practice-notice" hidden>Competitive modes are paused for the collection launch.</p>
+<button id="run"><span>Arcade Run</span><small>vs CPU</small></button><button id="host"><span>Heads Up</span><small>Create room</small></button><button id="rank">Ranked queue</button>
+<label class="join-box"><input id="invite" maxlength="8" placeholder="Room code" aria-label="Room code"><button id="join">Join</button></label></div><details class="starter-info"><summary>Practice starter attributes</summary><p id="traits"></p><div id="stats"></div><p class="note">Practice token balances</p><button id="save" class="subtle">Save portrait</button></details></section>
 </section>
 <section id="match" hidden aria-label="Basketball match">
+<button id="pause" hidden aria-label="Pause match">Ⅱ</button>
 <div class="score"><strong id="home"></strong><div class="clocks"><label>GAME <b id="clock"></b></label><label>SHOT <b id="shot-clock"></b></label></div><strong id="away"></strong></div>
 <div id="reaction-card" hidden aria-hidden="true"><canvas id="reaction-face" width="118" height="104"></canvas><strong></strong></div><div class="floor"><canvas id="court" width="920" height="530" aria-label="Basketball court"></canvas></div>
 <p id="status" role="status"></p><div class="keylegend">WASD / arrows · Move　 Space · Shoot / Block　 J · Pass　 K · Dunk / Steal　 L · Lob　 O · Glass　 T · Tactics　 Shift · Burst</div>

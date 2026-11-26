@@ -14,6 +14,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import Link from "next/link";
+import { CblAbout } from "./cbl-showcase";
+import styles from "./cbl-cabinet.module.css";
 import { useSession } from "@/components/providers/session-context";
 import {
   CBL_INSERT_FALLBACK_POLICY,
@@ -929,22 +931,13 @@ export default function CblCabinet() {
     : board.filter((r) => r.principal !== principal).slice(0, 10);
 
   return (
-    <section
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 999,
-        background: "#141323",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
-      }}
-    >
+    <>
+    <section className={styles.cabinet} aria-label="CBL game cabinet">
       {/* Chrome */}
       <header
         hidden={live}
         style={{
-          display: "flex",
+          display: live ? "none" : "flex",
           alignItems: "center",
           gap: 12,
           padding: "6px 12px",
@@ -963,6 +956,8 @@ export default function CblCabinet() {
         <strong style={{ letterSpacing: 0.4 }}>
           {inChallenge ? "CBL · Heads Up" : "CBL · Arcade Run"}
         </strong>
+        <Link className={styles.mobileAboutLink} href="/arcade/cbl/about/" style={ghostBtn}>About CBL</Link>
+        <a className={styles.desktopAboutLink} href="#cbl-about" style={ghostBtn}>About CBL</a>
         {inChallenge ? (
           <span style={{ color: GOLD, fontWeight: 700 }}>
             {challenge
@@ -1010,7 +1005,7 @@ export default function CblCabinet() {
       <div
         hidden={live}
         style={{
-          display: "flex",
+          display: live ? "none" : "flex",
           alignItems: "center",
           gap: 10,
           padding: "8px 12px",
@@ -1145,7 +1140,7 @@ export default function CblCabinet() {
       </div>
 
       {/* Game */}
-      <div style={{ position: "relative", flex: 1, minHeight: 0, background: "#070612" }}>
+      <div style={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0, background: "#070612" }}>
         {src ? (
           <iframe
             ref={frame}
@@ -1157,7 +1152,7 @@ export default function CblCabinet() {
                 enterChallengeCourt();
               }
             }}
-            style={{ border: 0, width: "100%", height: "100%", display: "block" }}
+            style={{ position: "absolute", inset: 0, border: 0, width: "100%", height: "100%", display: "block" }}
           />
         ) : null}
 
@@ -1333,6 +1328,8 @@ export default function CblCabinet() {
         }}
       />
     </section>
+    <div className={styles.desktopAbout}><CblAbout /></div>
+    </>
   );
 }
 

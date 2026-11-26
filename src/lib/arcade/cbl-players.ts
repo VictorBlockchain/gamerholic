@@ -2,7 +2,7 @@
  * CBL player cards from an XFT collection.
  *
  * Admin sets a Dexsta Lead Label name (or numeric id) on `gh_backend`. Every
- * XFT in that collection is a baller: its image becomes the in-game art and its
+ * XFT in that collection is a baller: its metadata selects the animated court design and its
  * minted traits become the seven gameplay attributes.
  *
  * No label configured → demo mode: a random set of demo ballers, CPU-only.
@@ -46,6 +46,7 @@ export type CblPlayerCard = {
   /** Court id — the XFT token id (or a demo id). */
   id: number;
   tokenId: number;
+  characterId?: number;
   contract: string;
   name: string;
   imageUrl: string | null;
@@ -120,7 +121,7 @@ function hostedImage(url: string | null | undefined): string | null {
 /** Build a card from one owned XFT plus its resolved metadata. */
 export function cardFromXft(
   xft: DexstaOwnedXft,
-  detail: { traits: Array<[string, string]>; image?: string | null; name?: string },
+  detail: { traits: Array<[string, string]>; image?: string | null; name?: string; characterId?: number },
 ): CblPlayerCard | null {
   if (!Number.isFinite(xft.tokenId) || xft.tokenId <= 0) return null;
   const { attributes, traitCount } = attributesFromTraits(
@@ -130,6 +131,7 @@ export function cardFromXft(
   return {
     id: xft.tokenId,
     tokenId: xft.tokenId,
+    characterId: detail.characterId,
     contract: xft.contract,
     name: (detail.name || xft.name || `Baller #${xft.tokenId}`).slice(0, 24),
     imageUrl: hostedImage(detail.image) ?? hostedImage(xft.imageUrl),
@@ -157,7 +159,7 @@ export function demoPlayerCards(count = 6): CblPlayerCard[] {
   const out: CblPlayerCard[] = [];
   const used = new Set<number>();
   while (out.length < count) {
-    const id = 1 + Math.floor(Math.random() * 3000);
+    const id = 1 + Math.floor(Math.random() * 10000);
     if (used.has(id)) continue;
     used.add(id);
     const { attributes } = attributesFromTraits([], id);
@@ -265,7 +267,7 @@ export async function loadCblCollection(opts: {
   }
 
   const cards = await mapPool(inCollection, 4, async (xft) => {
-    let detail: { traits: Array<[string, string]>; image?: string | null; name?: string } = {
+    let detail: { traits: Array<[string, string]>; image?: string | null; name?: string; characterId?: number } = {
       traits: [],
     };
     try {
@@ -290,7 +292,7 @@ export async function loadCblCollection(opts: {
 export type CourtLineupCard = {
   id: number;
   name: string;
-  image: string | null;
+  characterId?: number;
   attrs: CblAttributes;
 };
 
@@ -300,7 +302,7 @@ export function toCourtLineup(cards: CblPlayerCard[]): CourtLineupCard[] | null 
   return cards.map((card) => ({
     id: card.id,
     name: card.name.slice(0, 24),
-    image: card.imageUrl && /^https?:\/\//i.test(card.imageUrl) ? card.imageUrl : null,
+    characterId: card.characterId,
     attrs: { ...card.attributes },
   }));
 }

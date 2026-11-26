@@ -1332,23 +1332,14 @@ export function ChallengeDetailView({ challengeId }: { challengeId: string }) {
             <HStack justify="space-between" gap="phi2" flexWrap="wrap">
               <Box minW="0">
                 <Text fontWeight="bold" fontSize="sm">
-                  Play this match in Crypto Ballers League
+                  Crypto Ballers League Heads Up
                 </Text>
                 <Text fontSize="xs" color="fg.muted" lineHeight="1.5">
-                  Heads Up on the CBL court: five live minutes, both players ready up.
-                  The court returns the final score and you report it here to settle.
+                  CBL Heads Up is paused during the collection launch. CPU practice is available from the Arcade.
                 </Text>
               </Box>
-              <GhButton
-                size="sm"
-                variant="attr"
-                onClick={() => {
-                  window.location.assign(
-                    `/arcade/cbl/?challenge=${encodeURIComponent(c.id)}`,
-                  );
-                }}
-              >
-                Play in CBL
+              <GhButton size="sm" variant="soft" disabled>
+                CBL Heads Up paused
               </GhButton>
             </HStack>
           </Box>

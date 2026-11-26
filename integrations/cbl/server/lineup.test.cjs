@@ -52,6 +52,13 @@ test('lineup normalization clamps, strips and refuses bad payloads', () => {
   assert.ok(Number.isFinite(clampAttr('42')));
 });
 
+test('court cards preserve the appearance id independently of the mint id', () => {
+  const lineup=normalizeLineup([card(42, {}, {characterId:10000}), card(10001, {}, {characterId:10001})]);
+  assert.equal(publicCard(lineup[0]).id,42);
+  assert.equal(publicCard(lineup[0]).characterId,10000);
+  assert.equal(publicCard(lineup[1]).characterId,undefined);
+});
+
 test('legacy roster ids keep their deterministic attributes', () => {
   const a = demoAttrs(42);
   const b = demoAttrs(42);

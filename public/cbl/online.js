@@ -3,7 +3,8 @@ const online={profile:null,room:null,queue:null,tab:'play',result:null,serial:-1
 // Hosted in the Gamerholic cabinet: paid Arcade Runs are gated by the platform
 // (insert → attempt id), so the in-game button asks the parent instead of
 // starting a free run behind its back.
-const hosted=parent!==window&&new URLSearchParams(location.search).get('host')==='arcade';
+const practiceOnly=true;
+const hosted=!practiceOnly&&parent!==window&&new URLSearchParams(location.search).get('host')==='arcade';
 let socket,retry,closedByReplacement=false,starterSlot=0;
 const panel=$('hubpanel');
 function esc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -105,10 +106,8 @@ function applyFrame(m){
   if(!window.leagueGame||window.leagueGame.id!==m.match){
     if(menu.open)menu.close();
     window.leagueGame={id:m.match,side:m.side};state='playing';
-    // Attach the seat's XFT cards (attributes + art) to the frame players.
-    const cards=(online.room?.seats||[]).reduce((all,seat)=>all.concat(seat.players||[]),[]);
-    const byId=new Map(cards.map(card=>[card.id,card]));
-    players=s.p.map((p,i)=>({...attachCard(bot(p.id),byId.get(p.id)),...p,team:i>>1}));online.serial=-1;
+    const seats=online.room?.seats||[];
+    players=s.p.map((p,i)=>({...attachCard(bot(p.id),seats[i>>1]?.players?.[i%2]),...p,team:i>>1}));online.serial=-1;
     showMatch();panel.hidden=true;
   }
   previousPositions=players.map((p,i)=>Math.hypot(p.x-s.p[i].x,p.y-s.p[i].y)>75?s.p[i]:{x:p.x,y:p.y});
@@ -295,7 +294,7 @@ function drawHub(){
 }
 function drawCards(){
   const p=online.profile,q=online.filter.toLowerCase().trim(),ids=[];
-  for(let id=1;id<=3000;id++){
+  for(let id=1;id<=rosterSize;id++){
     const look=appearance(id);
     const traits=[hairNames[look.hair],look.headband?'headband':'',look.goggles?'eyewear':'',look.sleeve?'sleeve':'',look.wrist?'wristband':''].join(' ').toLowerCase();
     if(!q||String(id)===q||traits.includes(q))ids.push(id);
@@ -306,7 +305,7 @@ function drawCards(){
     const id=Number(card.dataset.id),b=bot(id);drawBot(card.firstElementChild.getContext('2d'),b,80,104,.70);
     card.onclick=()=>{
       const row=collectionTraits.rows[id-1];
-      const traits=collectionTraits.labels.map((name,i)=>[name,collectionTraits.values[i][row[i]]]);
+      const traits=row?collectionTraits.labels.map((name,i)=>[name,collectionTraits.values[i][row[i]]]).filter(([,value])=>value!=null):[];
       scoutSheet('Baller '+id,'Loaner · CBL collection','<canvas id="scout-face" width="140" height="132"></canvas>',
         button('equip','Equip as '+(starterSlot?'wing':'guard'),true)+'<h3>Practice tokens</h3>'+traitsGrid(labels.map((name,i)=>[name,b.tokens[i]]))+
         '<h3>Collection attributes</h3>'+traitsGrid(traits));
@@ -318,10 +317,16 @@ function drawCards(){
   bind('earlier',()=>{online.page--;drawCards();});bind('later',()=>{online.page++;drawCards();});
 }
 setInterval(()=>{if($('waittime')&&online.queue)$('waittime').textContent='Waiting '+Math.floor((Date.now()-online.queue)/1000)+' seconds';},500);
-connect();
+if(practiceOnly){
+  document.body.classList.add('practice-only');
+  for(const key of ['run','host','rank','invite','join'])$(key).disabled=true;
+  for(const tab of document.querySelectorAll('[data-tab]:not([data-tab=play])'))tab.disabled=true;
+  $('practice-notice').hidden=false;
+}else connect();
 
 if(parent!==window){
   const syncView=()=>parent.postMessage({type:'cbl:match',live:document.body.classList.contains('live')},location.origin);
+  syncView();
   new MutationObserver(syncView).observe(document.body,{attributes:true,attributeFilter:['class']});
 }
 if(hosted){

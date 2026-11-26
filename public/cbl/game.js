@@ -51,74 +51,46 @@ $('sound').onclick=()=>{
 const court = $('court').getContext('2d');
 const portrait = $('portrait').getContext('2d');
 const labels = ['Jump','Shoot','Dunk','Block','Speed','Attack','Defense'];
-const defenseIndex=labels.indexOf('Defense');
-const heightScale=tokens=>1+.32*tokens/(tokens+35);
 const shells = ['#ffe6a0','#a9dcff','#d9b8ff','#ffb2c4','#aff4d8','#ffd3ad','#e9eefc','#cfec8e','#ffab8d','#a4bcff'];
 const jerseys = ['#6845e9','#146bc1','#a52a61','#20544a','#9f430e','#171b37','#94501e','#6a3188','#32597a','#236728'];
 const accents = ['#edff76','#ff9dba','#89f8ff','#f9b05e','#eabaff'];
+const extendedAccents=['#ffdc8d','#95e5c8','#c2b5ff','#fdbbca','#a9dbff'];
 const shoeColors=['#f8f7ff','#ff658b','#74ffee','#ffc76f','#36415f','#bdff70'];
 const hairNames=['Bald','High top','Curls','Mohawk','Side sweep'];
 const clamp = (n,min,max) => Math.max(min,Math.min(n,max));
+const rosterSize=10000;
 function appearance(id) {
   // Mixed-radix trait assignment gives each ID its own combination.
-  const n = ((id-1)*997+431)%3000;
+  const expanded=id>3000;
+  const n=expanded?((id-3001)*997+431)%7000:((id-1)*997+431)%3000;
   return { shell:shells[n%10], jersey:jerseys[Math.floor(n/10)%10],
-    accent:accents[Math.floor(n/100)%5], head:Math.floor(n/500)%3, eyes:Math.floor(n/1500),
+    accent:(expanded?extendedAccents:accents)[Math.floor(n/100)%5], head:Math.floor(n/500)%3, eyes:Math.floor(n/1500)%2,
     headband:(n%7)<3, sleeve:Math.floor(n/7)%3, shoes:shoeColors[Math.floor(n/21)%6],
     highTop:Math.floor(n/19)%2, goggles:Math.floor(n/13)%3, wrist:Math.floor(n/11)%2, hair:Math.floor(n/17)%5 };
 }
 function bot(id) {
   const tokens = labels.map((_,i)=>1+((Math.imul(id+i*137,0x45d9f3b)>>>9)%95));
-  return {id, look:appearance(id), tokens, height:heightScale(tokens[defenseIndex]), stats:tokens.map(n=>Math.round(35+65*n/(n+35)))};
+  const look=appearance(id);
+  return {id, look, tokens, stats:tokens.map(n=>Math.round(35+65*n/(n+35)))};
 }
 // Collection attributes arrive as lowercase keys from the platform lineup.
 const attributeKeys=['jump','shoot','dunk','block','speed','attack','defense'];
-/** Replace a bot's simulated attributes (and art) with the player's XFT card. */
+/** The XFT portrait belongs in the picker. Animate its design on court. */
 function attachCard(player,card) {
-  if(!card)return player;
-  const attrs=card.attrs&&typeof card.attrs==='object'?card.attrs:null;
-  if(!attrs)return player;
-  const tokens=attributeKeys.map(key=>Number.isFinite(attrs[key])?attrs[key]:50);
-  return {...player, name:card.name||player.name, image:card.image||null, attrs,
-    tokens, height:heightScale(tokens[defenseIndex]),
+  if(!card?.attrs)return player;
+  const look=appearance(card.characterId??(1+(player.id-1)%rosterSize));
+  const tokens=attributeKeys.map(key=>Number.isFinite(card.attrs[key])?card.attrs[key]:50);
+  return {...player, name:card.name||player.name, look, attrs:card.attrs,
+    tokens,
     stats:tokens.map(n=>Math.round(35+65*n/(n+35)))};
-}
-const artCache=new Map();
-function artFor(url) {
-  if(!url||typeof url!=='string')return null;
-  let entry=artCache.get(url);
-  if(!entry){
-    const img=new Image();
-    entry={img,ready:false,failed:false};
-    img.onload=()=>{entry.ready=true;};
-    img.onerror=()=>{entry.failed=true;};
-    img.src=url;
-    artCache.set(url,entry);
-  }
-  return entry.ready?entry.img:null;
 }
 function round(ctx,x,y,w,h,r,fill,stroke) {
   ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();
   if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke();}
 }
 function drawBot(ctx,player,x,y,scale,pose=0,flip=1,slam=null,emotion=null) {
-  const {look,height}=player;
-  // XFT art: the imported player image stands in for the drawn body.
-  const art=player.image?artFor(player.image):null;
-  if(art){
-    ctx.save();ctx.translate(x,y);ctx.scale(scale*flip,scale*height);
-    if(slam?.lean)ctx.rotate(slam.lean);
-    const w=58,h=82;
-    ctx.fillStyle='rgba(12,10,28,.32)';ctx.beginPath();ctx.ellipse(0,-2,w*.4,6.5,0,0,Math.PI*2);ctx.fill();
-    ctx.save();ctx.beginPath();ctx.roundRect(-w/2,-h,w,h,10);ctx.clip();
-    ctx.drawImage(art,-w/2,-h+pose*.6,w,h);
-    ctx.restore();
-    ctx.strokeStyle='#17152e';ctx.lineWidth=2.4;
-    ctx.beginPath();ctx.roundRect(-w/2,-h,w,h,10);ctx.stroke();
-    ctx.restore();
-    return;
-  }
-  ctx.save();ctx.translate(x,y);ctx.scale(scale*flip,scale*height);
+  const {look}=player;
+  ctx.save();ctx.translate(x,y);ctx.scale(scale*flip,scale);
   if(slam?.lean)ctx.rotate(slam.lean);
   const edge='#17152e';
   round(ctx,-18,-25+pose,15,25,6,look.shell,edge);
@@ -228,17 +200,17 @@ function renderRoster(){
   const look=player.look;
   $('traits').textContent=[hairNames[look.hair],look.headband&&'Headband',
     look.sleeve&&(look.sleeve===1?'Right sleeve':'Left sleeve'),look.goggles&&'Protective eyewear',
-    look.wrist&&'Wristbands',look.highTop&&'High-tops','Height +'+Math.round((player.height-1)*100)+'%'].filter(Boolean).join(' · ');
+    look.wrist&&'Wristbands',look.highTop&&'High-tops'].filter(Boolean).join(' · ');
   portrait.clearRect(0,0,240,162);
   drawBot(portrait,player,120,149,1.06);
 }
 function select(id){
   if(!Number.isFinite(id))return;
-  selected=clamp(Math.trunc(id),1,3000);renderRoster();
+  selected=clamp(Math.trunc(id),1,rosterSize);renderRoster();
   if(state==='ready') setup();
 }
-$('prev').onclick=()=>select(selected===1?3000:selected-1);
-$('next').onclick=()=>select(selected===3000?1:selected+1);
+$('prev').onclick=()=>select(selected===1?rosterSize:selected-1);
+$('next').onclick=()=>select(selected===rosterSize?1:selected+1);
 $('pick').onchange=()=>{select($('pick').valueAsNumber);$('pick').value=selected;};
 $('save').onclick=()=>{
   const image=document.createElement('canvas');image.width=512;image.height=512;
@@ -262,10 +234,16 @@ function scoreboard(){
   $('shot-clock').classList.toggle('urgent',live&&shot<=5);
   $('clock').textContent=state==='finished'?'FINAL':Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
+const cpuLevels={
+  rookie:{pace:.78,shot:-.12,stealRate:.45,stealDelay:1.8,space:56,burst:false},
+  pro:{pace:1,shot:0,stealRate:1,stealDelay:1.15,space:38,burst:true},
+  allstar:{pace:1.16,shot:.12,stealRate:1.4,stealDelay:.8,space:24,burst:true}
+};
+let cpuLevel=cpuLevels.pro;
 function setup(){
   celebration=null;$('reaction-card').hidden=true;
   opening=false;
-  players=[selected,selected%3000+1,((selected+647)%3000)+1,((selected+1831)%3000)+1].map((id,i)=>({...bot(id),team:i<2?0:1,x:0,y:0,pose:0}));
+  players=[selected,selected%rosterSize+1,((selected+647)%rosterSize)+1,((selected+1831)%rosterSize)+1].map((id,i)=>({...bot(id),team:i<2?0:1,x:0,y:0,pose:0}));
   score=[0,0];streak=[0,0];time=MATCH_SECONDS;cooldown=0;jumperCount=0;callDefense('pressure',false);resetPlay(0);scoreboard();
 }
 function resetShotClock(limit=SHOT_SECONDS){
@@ -335,7 +313,7 @@ function shoot(player,dunk,oop=false,glass=false,finish=null){
   if(dunk&&!oop&&range>(glass?100:76)+player.stats[2]*.35+player.stats[0]*.45){if(player.team===0)announce('Get closer to the rim to dunk.');return;}
   const defenders=players.filter(p=>p.team!==player.team);
   const pressure=Math.min(...defenders.map(p=>distance(p,player)))<75;
-  const odds=.36+player.stats[1]*.006-range*.0011-(pressure?.13:0)+(streak[player.team]>=3?.17:0);
+  const odds=.36+(player.team===1?cpuLevel.shot:0)+player.stats[1]*.006-range*.0011-(pressure?.13:0)+(streak[player.team]>=3?.17:0);
   const made=dunk||Math.random()<clamp(odds,.08,.98);
   const style=(player.id+score[player.team])%dunkStyles.length;
   if(dunk)announce(glass?'OFF THE GLASS!':oop?'ALLEY-OOP!':dunkStyles[style]+'!');
@@ -652,18 +630,18 @@ function update(dt){
 
     const rivals=players.slice(2);
     if(holder.team===1){
-      if(distance(holder,hoop)>220)CourtRules.burst(holder);
-      seek(holder,hoop,dt,83);
+      if(cpuLevel.burst&&distance(holder,hoop)>220)CourtRules.burst(holder);
+      seek(holder,hoop,dt*cpuLevel.pace,83);
       seek(rivals.find(p=>p!==holder),{x:300,y:holder.y<265?350:175},dt);
       if(distance(holder,hoop)<155||possession>3.4)shoot(holder,distance(holder,hoop)<97&&Math.random()<dt*4);
     } else {
-      if(distance(rivals[0],holder)>190)CourtRules.burst(rivals[0]);
-      seek(rivals[0],holder,dt*.87,38);
-      seek(rivals[1],players.find(p=>p.team===0&&p!==holder),dt*.76,53);
+      if(cpuLevel.burst&&distance(rivals[0],holder)>190)CourtRules.burst(rivals[0]);
+      seek(rivals[0],holder,dt*.87*cpuLevel.pace,cpuLevel.space);
+      seek(rivals[1],players.find(p=>p.team===0&&p!==holder),dt*.76*cpuLevel.pace,cpuLevel.space+15);
       cpuTimer-=dt;
       if(cpuTimer<0&&distance(rivals[0],holder)<50){
-        cpuTimer=1.15;
-        if(Math.random()<clamp(.22+(rivals[0].stats[6]-holder.stats[5])*.01,.08,.45)){
+        cpuTimer=cpuLevel.stealDelay;
+        if(Math.random()<cpuLevel.stealRate*clamp(.22+(rivals[0].stats[6]-holder.stats[5])*.01,.08,.45)){
           startHighlight('steal',rivals[0],holder);
           holder=rivals[0];resetShotClock();announce('Heat steals the ball.');
         }
@@ -822,8 +800,16 @@ function render(){
   if(f){
     const targetX=clamp(pose.x,95,825), targetY=clamp(pose.y-38,120,410);
     court.translate(460+Math.sin(f.t*175)*impact*7,265);
-    court.scale(zoom,zoom);
-    court.translate(-460+(460-targetX)*focus,-265+(265-targetY)*focus);
+    // Sideline tracking, a baseline tilt, and a tighter rim-side angle.
+    const angle=(f.style??0)%3;
+    const side=pose.side;
+    const roll=[-.065, .15, -.19][angle]*side*focus;
+    const scale=1+focus*[1.22,.94,1.5][angle];
+    court.rotate(roll);
+    court.transform(1,0,[0,-.14,.18][angle]*side*focus,1,0,0);
+    court.scale(scale,scale);
+    court.translate(-460+(460-targetX+side*[0,32,-19][angle])*focus,
+      -265+(265-targetY+[0,14,-9][angle])*focus);
   }
   if(beat){
     const {defender,opponent,t}=beat;
@@ -1036,6 +1022,7 @@ function basketball(x,y){
   line(g=>{g.moveTo(x-6,y+4);g.quadraticCurveTo(x+1,y+1,x+5,y-5);g.moveTo(x-6,y-4);g.quadraticCurveTo(x,y-2,x+5,y+5);},'#864a36',1.3);
 }
 $('start').onclick=()=>{
+  cpuLevel=cpuLevels[$('difficulty').value]??cpuLevels.pro;
   unlockAudio();playSound('start');
   $('start').blur();state='playing';setup();
   opening=true;

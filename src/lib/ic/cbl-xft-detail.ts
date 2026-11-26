@@ -49,7 +49,8 @@ async function readTraits(x: DexstaOwnedXft) {
     .map(([k,v]) => [k,String(v)]);
   let image = typeof meta.image === "string" ? toDisplayImageUrl(meta.image) : null;
   if (image && url && /^https?:/.test(url)) image = new URL(image,url).href;
-  return {traits, image, name: typeof meta.name === "string" ? meta.name : x.name, status: traits.length ? "" : "No traits published for this XFT."};
+  const characterId = Number(meta.game_character_id ?? traits.find(([key]) => /^game[ _-]character[ _-]id$/i.test(key))?.[1]);
+  return {traits, image, characterId: Number.isInteger(characterId) && characterId >= 1 && characterId <= 10000 ? characterId : undefined, name: typeof meta.name === "string" ? meta.name : x.name, status: traits.length ? "" : "No traits published for this XFT."};
 }
 export async function loadCblXftDetail(x: DexstaOwnedXft) {
   const [metadata, balances] = await Promise.all([

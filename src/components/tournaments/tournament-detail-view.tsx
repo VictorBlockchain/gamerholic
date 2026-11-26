@@ -1647,18 +1647,7 @@ function CblBracketPanel({
                       </GhBadge>
                       <HStack gap="phi2">
                         {playable ? (
-                          <Link
-                            href={`/arcade/cbl/?challenge=${encodeURIComponent(f.challengeId)}`}
-                          >
-                            <Text
-                              fontSize="2xs"
-                              color="attr.fg"
-                              fontWeight="bold"
-                              fontFamily="heading"
-                            >
-                              Play CBL →
-                            </Text>
-                          </Link>
+                          <GhButton size="xs" variant="soft" disabled>CBL Tourny paused</GhButton>
                         ) : null}
                         {f.status === "settled" && !f.winner ? (
                           <GhButton
@@ -2015,18 +2004,7 @@ function MatchSlot({
         </Text>
         {match.challengeId ? (
           <HStack gap="2">
-            <Link
-              href={`/arcade/cbl/?challenge=${encodeURIComponent(match.challengeId)}`}
-            >
-              <Text
-                fontSize="2xs"
-                color="attr.fg"
-                fontWeight="bold"
-                fontFamily="heading"
-              >
-                Play CBL →
-              </Text>
-            </Link>
+            <GhButton size="xs" variant="soft" disabled>CBL Tourny paused</GhButton>
             <Link href={challengeHref(match.challengeId)}>
               <Text
                 fontSize="2xs"

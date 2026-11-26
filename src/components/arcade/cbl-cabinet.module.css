@@ -1,0 +1,43 @@
+.cabinet {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #141323;
+  overflow: hidden;
+}
+
+.desktopAbout, .desktopAboutLink { display: none; }
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .cabinet {
+    position: relative;
+    z-index: auto;
+    width: min(100%, 74rem);
+    height: clamp(640px, 79dvh, 900px);
+    margin: 0 auto;
+    border: 1px solid #665575;
+    border-radius: 10px 20px 10px 10px;
+  }
+
+  .mobileAboutLink { display: none; }
+  .desktopAboutLink { display: inline-flex; }
+  .desktopAbout { display: block; margin: 24px auto 0; }
+}
+
+.practiceNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+  color: #efe3ff;
+  background: #110e1d;
+  border-bottom: 1px solid #594964;
+  font-size: .85rem;
+}
+.practiceNav a { min-height: 44px; align-content: center; color: #d9ff68; }
+.practiceFrame { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }

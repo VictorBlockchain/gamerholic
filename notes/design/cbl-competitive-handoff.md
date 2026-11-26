@@ -87,7 +87,7 @@ Bracket state (`cblBracketRounds`, `cblFixtureWinners`, `cblFixtureReceipts`) is
 | 4 | **Legacy bracket.** `getCurrentBracketMatches` misreads rounds and `advanceTournament` is unguarded. | Non-CBL tournaments show a broken bracket in the platform UI. Retire or fix it. |
 | 5 | **Forfeit-aware winner.** The challenge winner is derived from the score, so a forfeit where the leaver led can settle the wrong way. | The cabinet flags the conflict before reporting; add an explicit winner or a forfeit-aware report. |
 | 6 | **Local escrow bookkeeping.** Local credited escrow exceeds on-chain escrow by the platform cut. | Claims are capped on-chain, so they can fail. Reconcile from treasury events or move prize accounting on-chain. |
-| 7 | **Image hosting / sprite assets.** Player art must be hotlink-friendly `http(s)`; `data:` URLs are stripped (4 KB WS frame cap). The collection should publish background-free sprites — spec and validation checklist in §8. | Today the card image is still drawn as the body. Once the consumer lands, the court will prefer `sprite`, then a trait-rendered baller, then a cropped headshot. |
+| 7 | **Collection publishing.** Host the final card art and metadata and verify a minted XFT end to end. | Preserve `game_character_id` and rarity fields through minting. The Afta generative-pack importer currently rebuilds metadata and needs a preservation check. See §8. |
 | 8 | **Cross-application acceptance** against staging with two real sessions (secure WSS, persistent SQLite, allowed origins). | The automated suites are game/service-level; the two-browser flows have not been run. |
 
 ---
@@ -102,7 +102,9 @@ Bracket state (`cblBracketRounds`, `cblFixtureWinners`, `cblFixtureReceipts`) is
 - `cd integrations/cbl && npm test` — **30/30**, including challenge rooms (seat pinning, third claimant refused, reconnect, rematch latest result), paid arcade attempt binding, manual submit, lineup validation, and attribute effects (Shoot makes, Speed sprint, Dunk/Block contest, Jump reach, Attack/Defense steals), plus demo runs staying off the board.
 - `integrations/cbl/scripts/bracket-smoke.sh` against a local replica — **22 assertions**: 4- and 8-player brackets, unique fixture ids, duplicate/out-of-range reports, tie stays open, 2-player bracket refused, champion and completion.
 
-**Not yet run.** Browser-level flows (picker art/attributes, insert, two-account Heads Up, a full Tourny in the UI). Manual acceptance steps are listed in [`cbl-arcade-integration.md` §7](./cbl-arcade-integration.md).
+**Mobile cabinet.** Verified on the local Gamerholic route with Chromium touch emulation at 320 × 650 and 393 × 852 in portrait and 852 × 393 in landscape. Starting CPU practice expands the game iframe to the full viewport and hides the cabinet header and run bar. The in-game scoreboard, pause button, joystick, Shoot and Dunk controls fit inside the viewport, and the pause menu opens. The browser's own controls are managed by the browser. Physical iPhone Safari and production verification remain open.
+
+**Cross-application browser checks still open.** Signed-in XFT picker and attributes, the platform insert flow, two-account Heads Up, and a full Tourny in the UI. Manual acceptance steps are listed in [cbl-arcade-integration.md §7](./cbl-arcade-integration.md).
 
 ---
 
@@ -121,92 +123,20 @@ Bracket state (`cblBracketRounds`, `cblFixtureWinners`, `cblFixtureReceipts`) is
 
 ---
 
-## 8. Player sprite brief — for the collection art pipeline
+## 8. CBL artwork and rarity metadata
 
-**Status.** Spec for the collection art pipeline. The platform consumer (metadata `sprite` + admin URL template + the fallback chain) is a follow-up code change; today the cabinet still draws the full card image as the body.
+The local pre-mint export contains 10,000 unique 768 × 768 portraits and matching JSON files. It uses the original CBL bot style with uniform character height in both portraits and gameplay. Defense still affects play. The catalog can fill 5,000 distinct two-baller lineups without reusing a character.
 
-**Problem.** The XFT `image` is a composed card: background, scene, pattern, frame and often a full-body render at card scale. The court draws a ~58×82 px cutout anchored at the player's feet. Using the card image directly reads as a floating rectangle (that is what the current build does), and cropping cannot remove an illustrated background.
+The XFT `image` is the composed collectible artwork used in the picker and Locker. The court draws an animated bot from `game_character_id` or the `Game Character ID` trait. These identify the design independently of its mint number. The lineup passes the appearance ID as `characterId` and the court normalizes it to the supported range. Older cards without an appearance ID use a roster-based fallback. The earlier transparent-sprite proposal has been superseded for the CBL collection by the shared renderer.
 
-**Decision.** The collection art pipeline produces **one transparent, full-body sprite per token**, generated from the same layered renderer with the **Background, Scene and Pattern layers disabled**. The existing `image` stays as the card art (picker, result card, celebrations); the sprite is what runs on court.
+Each exported JSON includes `rarity_score` and `rarity_rank` at the top level. Each visual trait includes its `trait_count` and `rarity_pct` across the 10,000 editions. The score sums 10,000 divided by each trait's count. Rank 1 is rarest, equal scores share a rank, and the character ID is excluded from scoring. Counts, scores, and ranks were independently checked across all 10,000 files.
 
-Everything below is the contract the game will consume. If you can also emit the 16 trait values per token as JSON, tell us — the game can then render the same baller procedurally with no raster at all. For now, sprites are the deliverable.
+- Local export folder. `/Users/jl1013/Documents/Codex/2026-11-24/yo/outputs/CBL Generative Collection`
+- Before publishing, replace relative image paths with hosted URIs. Verify that a minted token's URI returns the stored rarity fields and that the cabinet maps it to the correct animated design. Include a test where the mint number differs from the character ID.
+- Check Afta's generative-pack import and metadata rebuild before minting. It currently normalizes traits to names and values and constructs fresh JSON. Preserve the character ID and both per-trait and top-level rarity fields in the published JSON.
 
-### 8.1 Sprite spec
+[Cabinet wrapper](../../src/components/arcade/cbl-cabinet.tsx) · [Lineup mapping](../../src/lib/arcade/cbl-players.ts) · [Court renderer](../../public/cbl/game.js)
 
-| Property | Requirement |
-| --- | --- |
-| Format | PNG with alpha (or WebP with alpha), sRGB, straight (not premultiplied) alpha |
-| Canvas | **512 × 768** (4× the on-court draw box), transparent 4–8% margin on all sides |
-| Camera | Full body, head to shoes, neutral idle stance, **facing screen-right** (the game mirrors the sprite for the left-hand team) |
-| Scale | **Identical across the whole set** — same camera distance and character height, so two tokens side by side look like the same league. The Portrait Height Boost trait may vary height by at most ±5% |
-| Anchor | Shoes touch the bottom of the trimmed content, horizontally centered |
-| Exclude | Background, scene, pattern, ground/shadow, outer stroke/ring, card frame, name, rarity banner, watermark, text |
-| Edges | Clean alpha with no white/black halo (check on both dark court `#17152e` and light `#f4f2ff`) |
-| Weight | ≤ 150 KB per sprite after optimization; immutable filenames (token id or content hash) |
-| Fidelity | Character must match the card exactly — shell/jersey/accent/shoes colours, hair, head module, eyewear, sleeve, wristbands, height |
-
-Do **not** replace the card `image` with the cutout: the picker and result views use the card art. Add the sprite as a separate URL.
-
-### 8.2 Naming and delivery
-
-Preferred — put the sprite URL in the token metadata next to the existing fields, keeping `image` as the card:
-
-```json
-{
-  "name": "Baller #1234",
-  "image": "https://…/card/1234.png",
-  "sprite": "https://…/sprite/1234.png",
-  "attributes": [ { "trait_type": "Shell", "value": "#a9dcff" }, … ]
-}
-```
-
-Fallback — publish a predictable URL the admin can point at, e.g.
-`https://cdn.example/cbl/sprites/{tokenId}.png` with `{tokenId}` substituted per token.
-
-Hosting requirements: HTTPS, no auth, hotlink-friendly (IC raw gateways already send `access-control-allow-origin: *`), immutable cache headers. The game loads a sprite lazily only for the two chosen players, so a per-token file is fine; no manifest is required if the URL is in metadata or templated.
-
-### 8.3 What the game will do with it (pending consumer change)
-
-1. **Sprite** — if `sprite` (or the admin template) resolves, draw it at the player's position: height scaled by the height trait, width from the sprite's aspect ratio, **feet at the player's ground point**, mirrored for the left team. The game draws a soft shadow under the player and (optionally) a team-coloured ring at the feet — so the sprite must not include either.
-2. **Trait-rendered body** — no sprite, but the card carries the art traits → the game reconstructs the baller with its own renderer (`Shell`, `Jersey`, `Accent`, `Shoes` matched by hex value; `Head Module`, `Eyes`, `Hair`, `Headband`, `Arm Sleeve`, `Shoe Cut`, `Eyewear`, `Wristbands` by name; height from the boost trait). Background-free by construction.
-3. **Headshot medallion** — anything else: circular crop of the card image drawn as a badge/head, never the full card as the body.
-
-Animation today is a pose bob and slam lean; a single static sprite is enough. A 2-frame run/dunk sheet can come later — keep the same canvas, facing direction and feet anchor so it drops in.
-
-### 8.4 Validation checklist (run per sprite, then spot-check the set)
-
-- [ ] Opening the PNG shows the baller with **transparent** surroundings; no background, scene, frame or text.
-- [ ] No light/dark halo when drawn on `#17152e` and on `#f4f2ff`.
-- [ ] Feet at the bottom edge of the content, body centered, full body visible, facing right.
-- [ ] Same camera and scale as the other tokens; no token looks zoomed in or tiny.
-- [ ] Colours and accessories match that token's card.
-- [ ] Loads over HTTPS with CORS, ≤ 150 KB, correct `image/png` `Content-Type`.
-- [ ] At actual court size (58×82 CSS px, 4× DPR) the character is still readable — squint test on a phone.
-
-**Self-check harness.** Save one sprite locally and open this snippet; it draws the sprite at the exact on-court size on the court colour, plus a light-swatch row to spot halos:
-
-```html
-<body style="margin:0;background:#17152e">
-<canvas id="c" width="360" height="200"></canvas>
-<script>
-  const img = new Image(); img.src = "sprite.png";
-  img.onload = () => {
-    const ctx = document.getElementById("c").getContext("2d");
-    const h = 82, w = h * img.naturalWidth / img.naturalHeight;   // same rule as the game
-    ctx.drawImage(img, 20, 100 - h, w, h);                        // feet at y=100
-    ctx.fillStyle = "#f4f2ff"; ctx.fillRect(140, 100 - h, w, h);  // light backdrop
-    ctx.drawImage(img, 140, 100 - h, w, h);
-    ctx.fillStyle = "#d9ff68"; ctx.fillRect(20 + w/2, 0, 1, 200); // centre line
-    ctx.fillStyle = "#9b96b8"; ctx.font = "11px sans-serif";
-    ctx.fillText(`${img.naturalWidth}×${img.naturalHeight} → ${w.toFixed(1)}×${h} px`, 20, 120);
-  };
-</script></body>
-```
-
-Pass condition: the sprite sits on the ground line at y=100 with the shoes touching it, is vertically centred on the line, and shows no halo on either backdrop.
-
-### 8.5 Why not remove backgrounds at runtime
-
-It is technically possible for IC-hosted art (raw gateways send permissive CORS, so the canvas is not tainted), but it needs a segmentation model or service in the game frame on every match — megabytes, latency and variable quality. A one-off transparent render from the source generator is both cheaper and better. If the collection ever needs to ingest *third-party* art without sprites, do that removal as a batch job and cache the cutouts, never at play time.
+---
 
 *This document replaces the original gap analysis. That analysis is preserved in [`cbl-arcade-integration.md` §1](./cbl-arcade-integration.md), which also carries the design rationale and per-mode decisions.*

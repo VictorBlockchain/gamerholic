@@ -51,7 +51,7 @@ function demoCard(id, index = 0) {
 function randomDemoLineup(size = 2) {
   const out = [];
   for (let i = 0; i < size; i++) {
-    const id = 1 + Math.floor(Math.random() * 3000);
+    const id = 1 + Math.floor(Math.random() * 10000);
     out.push({ ...demoCard(id, i), name: `Demo ${String.fromCharCode(65 + i)}` });
   }
   return out;
@@ -75,7 +75,8 @@ function normalizeCard(raw, index = 0) {
   const name = String(raw.name || '').trim().slice(0, MAX_NAME);
   const imageRaw = typeof raw.image === 'string' ? raw.image.trim() : '';
   const image = imageRaw && imageRaw.length <= MAX_IMAGE && IMAGE_PATTERN.test(imageRaw) ? imageRaw : null;
-  return { id: base, name: name || `Player ${index + 1}`, image, attrs };
+  const characterId = Number(raw.characterId);
+  return { id: base, ...(Number.isInteger(characterId) && characterId >= 1 && characterId <= 10000 ? { characterId } : {}), name: name || `Player ${index + 1}`, image, attrs };
 }
 
 /**
@@ -98,6 +99,7 @@ function publicCard(card) {
   if (!card) return null;
   return {
     id: card.id,
+    ...(card.characterId != null ? { characterId: card.characterId } : {}),
     name: card.name || '',
     image: card.image || null,
     attrs: { ...card.attrs },
