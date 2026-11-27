@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { HeroSlider } from "@/components/home/hero-slider";
 import { CblShowcase } from "@/components/arcade/cbl-showcase";
+import { PuzzlePokerShowcase } from "@/components/arcade/puzzle-poker-showcase";
 import { FeaturePanel } from "@/components/home/feature-panel";
 import { FreeTournamentVault } from "@/components/home/free-tournament-vault";
 import { BetableMarketsSection } from "@/components/home/betable-markets-section";
@@ -613,6 +614,11 @@ export function HomeView() {
       {/* ── Crypto Ballers League spotlight ── */}
       <Box className="gh-home-section">
         <CblShowcase variant="home" />
+      </Box>
+
+      {/* ── Puzzle Poker spotlight ── */}
+      <Box className="gh-home-section">
+        <PuzzlePokerShowcase variant="home" />
       </Box>
 
       <Box className="gh-home-section" py="phi2">

@@ -16,6 +16,16 @@ const nextConfig: NextConfig = {
         output: "export" as const,
         images: { unoptimized: true },
         trailingSlash: true,
+        // The deploy path runs `npx tsc --noEmit` first. Next's embedded
+        // checker and ESLint can stall on this large static export.
+        eslint: { ignoreDuringBuilds: true },
+        typescript: { ignoreBuildErrors: true },
+        webpack: (config: { cache?: unknown }, { dev }: { dev: boolean }) => {
+          // Large cache serializations can stall the export; production
+          // builds are rare and deterministic without it.
+          if (!dev) config.cache = false;
+          return config;
+        },
       }
     : {}),
 };

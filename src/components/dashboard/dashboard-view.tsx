@@ -48,6 +48,7 @@ import { excludeSelfChatUsers, type ChatUser } from "@/lib/chat/types";
 import { ChallengeQuickForm } from "./challenge-quick-form";
 import { MyArenaPanel } from "./my-arena-panel";
 import { CblShowcase } from "@/components/arcade/cbl-showcase";
+import { PuzzlePokerShowcase } from "@/components/arcade/puzzle-poker-showcase";
 import { MyMarketsSection } from "./my-markets-section";
 import {
   GameFilterBar,
@@ -572,6 +573,11 @@ export function DashboardView() {
       {/* ── Crypto Ballers League ── */}
       <Box className="gh-home-section">
         <CblShowcase variant="dashboard" />
+      </Box>
+
+      {/* ── Puzzle Poker ── */}
+      <Box className="gh-home-section">
+        <PuzzlePokerShowcase variant="dashboard" />
       </Box>
 
       {/* ── My arena ── */}
