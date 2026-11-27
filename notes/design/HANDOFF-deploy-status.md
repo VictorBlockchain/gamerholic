@@ -25,6 +25,13 @@ Post-deploy checks:
 - **Real-ICP paid table** `poker-1795731133490751401-3`: 0.001 ICP buy-in each (0.002 ICP pot), two funded play subaccounts, played to a 20,000-chip showdown, winner claimed once. Winner play balance `90,000 → 258,000` e8s; second claim `Already paid out`.
 - The first real-ICP create trapped in the ICP ledger: `memo field is too large` (`"Poker buy-in: …"` exceeds 8 bytes). Fixed by clamping every ledger memo to 8 bytes (`ledgerMemo`); redeployed.
 - `next/font` export failure recurred on the first assets attempt and succeeded on the second; the deploy loop retried automatically.
+- **Assets UI update (source `9f6ebd1`)**: home + logged-in dashboard now show a
+  Puzzle Poker spotlight directly under CBL using
+  `/art/puzzle-poker/puzzle-poker-hero.png`; the game landing page opens a
+  styled beta notice with an 18+/beta checkbox and a disabled-until-accepted
+  "Enter the table" button (acceptance in
+  `localStorage["gh_puzzle_poker_beta_v1"]`). Verified live: section present,
+  hero image 1080×1080 loads, modal present and button disabled before accept.
 
 **Caveats:** the real-ICP paid path is verified at 0.001 ICP (same code path as
 3 ICP), but there is no external audit and the full Saloon puzzle art is still
