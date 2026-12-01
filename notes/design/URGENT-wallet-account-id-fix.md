@@ -1,6 +1,10 @@
 # URGENT — Wallet account ID fix (pending)
 
-**Status:** code complete and locally verified (2026-11-30). Not mainnet-deployed; the standing no-mainnet-deploy rule still applies until review.
+**Status:** code complete and locally verified (2026-11-30). **Backend deployed
+to mainnet 2026-12-01** at the user's explicit request (module
+`0x263ec2c5…`). The asset/wallet UI deploy is still blocked by the Next build
+stall described below; the live `/wallet` page is still the old demo UI, so do
+not use its deposit address.
 
 **Logged:** 2026-11-30 (America/New_York). Notes only; no code change in this pass.
 
@@ -150,4 +154,10 @@ Files:
   typechecked; no production asset deploy was made.
 - The wallet's `getUserActivity` log is transient and may be empty after an
   upgrade; it is real data, not a fake feed.
-- No mainnet backend or asset deploy was performed.
+- Backend **was** mainnet-deployed 2026-12-01 (`gh_backend` module
+  `0x263ec2c5…`): `getMyDepositAccount`, `getMyICPBalance` and the ICRC-1
+  legacy-transfer fix are live.
+- Asset deploy is blocked: `next build` stalls at `Creating an optimized
+  production build` in this environment, so `gh_assets` was not updated and
+  `/wallet` still shows the demo address. Treat the live wallet deposit address
+  as unsafe until the asset deploy lands.
