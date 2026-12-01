@@ -161,3 +161,28 @@ Files:
   production build` in this environment, so `gh_assets` was not updated and
   `/wallet` still shows the demo address. Treat the live wallet deposit address
   as unsafe until the asset deploy lands.
+
+---
+
+## 6. Asset-build stall diagnosis (2026-12-01)
+
+The stall is **not caused by the wallet patch**. Isolation results in this
+workspace:
+
+- The last known-good commit `9f6ebd1` (before the wallet changes) also stalls
+  at `Creating an optimized production build`.
+- Replacing the new wallet UI with the pre-update demo wallet still stalls.
+- Removing `next/font` and the custom webpack config still stalls.
+- `npm ci` from the lockfile (249 packages, clean `node_modules`) still stalls.
+- Node 20.19.5 and Node 24.3.0 both stall; `--experimental-build-mode compile`
+  also stalls.
+- `tsc --noEmit` and `dfx build gh_backend` pass.
+
+Conclusion: the current host/toolchain is stuck before compilation — most
+likely a stale/suspended Next/webpack worker, macOS resource pressure (many
+Chrome/VS Code processes on an 8 GB machine, only ~60 MB free pages observed),
+or filesystem/Spotlight slowness (Next reported a slow-filesystem warning).
+
+Recommended recovery: reboot / free memory, `rm -rf .next out`, `npm ci`, then
+build on CI or a Linux machine. The backend deploy is live; the asset deploy
+must wait for a working build host.
