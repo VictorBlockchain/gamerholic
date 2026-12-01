@@ -1738,6 +1738,28 @@ persistent actor Gamerholic {
     return balance;
   };
   
+  // Caller-scoped wallet helpers. Deposits are ICRC-1 accounts at the
+  // backend principal with the user's deterministic subaccount; the client
+  // derives the legacy account-id for display/QR, never the canister.
+  public query({ caller }) func getMyDepositAccount() : async {
+    owner : Principal;
+    subaccount : Blob;
+  } {
+    {
+      owner = Principal.fromActor(Gamerholic);
+      subaccount = subaccountForPrincipal(caller);
+    }
+  };
+
+  public shared({ caller }) func getMyICPBalance() : async Nat {
+    let ledger = icrc1LedgerActor();
+    let sub = subaccountForPrincipal(caller);
+    await ledger.icrc1_balance_of({
+      owner = Principal.fromActor(Gamerholic);
+      subaccount = ?sub;
+    })
+  };
+
   // Get challenge prize pool balance (entry fees + additional contributions)
   public shared func getChallengePrizePool(challengeId : Text) : async Nat {
     let ledger = icrc1LedgerActor();
@@ -6464,19 +6486,18 @@ persistent actor Gamerholic {
         let winnerPrincipal = Principal.fromText(winner);
         
         // Convert principal to account identifier (32 bytes)
-        let winnerAccount = principalToAccountIdentifier(winnerPrincipal, null);
-        
-        // Transfer ICP from challenge subaccount to winner
+        // Pay the winner's main ICRC-1 account. Do not fabricate a legacy
+        // account-id from principal bytes.
         try {
-        let result = await icpLedgerActor().transfer({
-            to = winnerAccount;
-            amount = { e8s = amountInE8s };
-            fee = { e8s = 10_000 }; // ICP transfer fee
-            memo = Nat64.fromNat(Int.abs(Time.now()));
-            from_subaccount = ?challengeSubaccount;
-            created_at_time = ?Nat64.fromNat(Int.abs(Time.now()));
+          let result = await icrc1LedgerActor().icrc1_transfer({
+            from_subaccount = ?Blob.fromArray(challengeSubaccount);
+            to = { owner = winnerPrincipal; subaccount = null };
+            amount = Nat64.toNat(amountInE8s);
+            fee = ?10_000;
+            memo = null;
+            created_at_time = null;
           });
-          true // For now, assume success since we can't pattern match on the result type
+          switch (result) { case (#Ok(_)) { true }; case (#Err(_)) { false } }
         } catch (_) { false }
       }
     }
@@ -6573,19 +6594,6 @@ persistent actor Gamerholic {
     padded
   };
 
-  // Convert principal to account identifier (for ICP ledger)
-  func principalToAccountIdentifier(principal: Principal, subaccount: ?[Nat8]) : [Nat8] {
-    let principalBytes = Blob.toArray(Principal.toBlob(principal));
-    let subaccountBytes = switch (subaccount) {
-      case (?sub) sub;
-      case null Array.tabulate<Nat8>(32, func(i) { 0 });
-    };
-    
-    let combined = Array.append<Nat8>(principalBytes, subaccountBytes);
-    Array.tabulate<Nat8>(32, func(i) {
-      if (i < combined.size()) { combined[i] } else { 0 }
-    })
-  };
 
   // Funding state tracking
   transient var challengeFunding = HashMap.HashMap<ChallengeId, { challengerFunded: Bool; opponentFunded: Bool }>(256, Text.equal, Text.hash);
@@ -7296,19 +7304,18 @@ persistent actor Gamerholic {
         let winnerPrincipal = Principal.fromText(winner);
         
         // Convert principal to account identifier (32 bytes)
-        let winnerAccount = principalToAccountIdentifier(winnerPrincipal, null);
-        
-        // Transfer ICP from tournament subaccount to winner
+        // Pay the winner's main ICRC-1 account. Do not fabricate a legacy
+        // account-id from principal bytes.
         try {
-        let result = await icpLedgerActor().transfer({
-            to = winnerAccount;
-            amount = { e8s = amountInE8s };
-            fee = { e8s = 10_000 }; // ICP transfer fee
-            memo = Nat64.fromNat(Int.abs(Time.now()));
-            from_subaccount = ?tournamentSubaccount;
-            created_at_time = ?Nat64.fromNat(Int.abs(Time.now()));
+          let result = await icrc1LedgerActor().icrc1_transfer({
+            from_subaccount = ?Blob.fromArray(tournamentSubaccount);
+            to = { owner = winnerPrincipal; subaccount = null };
+            amount = Nat64.toNat(amountInE8s);
+            fee = ?10_000;
+            memo = null;
+            created_at_time = null;
           });
-          true // For now, assume success since we can't pattern match on the result type
+          switch (result) { case (#Ok(_)) { true }; case (#Err(_)) { false } }
         } catch (_) { false }
       }
     }

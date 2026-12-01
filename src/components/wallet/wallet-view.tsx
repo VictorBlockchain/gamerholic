@@ -1,26 +1,23 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import {
   Box,
   Flex,
-  Grid,
-  Heading,
   HStack,
+  Heading,
+  Spinner,
   Text,
   VStack,
 } from "@chakra-ui/react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  ChevronDown,
-  ChevronUp,
   Copy,
   QrCode,
+  RefreshCw,
   Send,
   Shield,
-  Sparkles,
   Wallet,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -35,31 +32,67 @@ import {
   ghToast,
 } from "@/components/ui";
 import { useSession } from "@/components/providers/session-context";
+import { withdrawPlayIcp } from "@/lib/ic/settlement-service";
 import {
-  DEMO_WALLET,
-  DEMO_WALLET_TX,
   formatWhen,
-  getAttributeBalanceRows,
+  loadWallet,
   shortAccount,
-  totalAttributeUnits,
-} from "@/lib/wallet";
+  type WalletSnapshot,
+} from "@/lib/ic/wallet-service";
 
 /**
- * Wallet — single play subaccount (ICP) + Assets As Attributes tokens.
- * Challenges & tournaments: ICP and/or Attribute tokens only.
+ * Wallet — the real ICP play subaccount held by gh_backend.
+ *
+ * owner      = the gh_backend canister
+ * subaccount = the caller's principal bytes, padded to 32
+ * account id = CRC32 + SHA-224 of "\x0aaccount-id" + principal + subaccount
+ *
+ * The legacy account id is derived client-side. The canister no longer
+ * fabricates one from raw principal bytes.
  */
 export function WalletView() {
-  const { isLoggedIn, loginDemo, profile } = useSession();
+  const { isLoggedIn, login, profile, principal, identity } = useSession();
+  const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [depositOpen, setDepositOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
-  const [toAddr, setToAddr] = useState("");
+  const [toPrincipal, setToPrincipal] = useState("");
   const [amount, setAmount] = useState("");
-  const [memo, setMemo] = useState("");
+  const [sending, setSending] = useState(false);
 
-  const depositAddress = DEMO_WALLET.subaccountAccount;
-  const icpBalance = DEMO_WALLET.subaccountIcp;
+  const refresh = useCallback(
+    async (showSpinner = false) => {
+      if (!isLoggedIn) {
+        setWallet(null);
+        return;
+      }
+      if (showSpinner) setLoading(true);
+      try {
+        const next = await loadWallet(identity);
+        setWallet(next);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (showSpinner) setLoading(false);
+      }
+    },
+    [identity, isLoggedIn],
+  );
+
+  useEffect(() => {
+    void refresh(true);
+    if (!isLoggedIn) return;
+    const timer = window.setInterval(() => void refresh(false), 20_000);
+    return () => window.clearInterval(timer);
+  }, [isLoggedIn, refresh]);
+
+  const icpBalance = Number(wallet?.balanceE8s ?? BigInt(0)) / 1e8;
+  const depositAddress = wallet?.accountId ?? "";
 
   const copy = async (text: string, label: string) => {
+    if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       ghToast({ title: "Copied", description: label, type: "success" });
@@ -68,56 +101,67 @@ export function WalletView() {
     }
   };
 
-  const submitTransfer = () => {
-    const n = parseFloat(amount);
-    if (!toAddr.trim()) {
-      ghToast({ title: "Recipient required", type: "error" });
+  const submitTransfer = async () => {
+    const n = Number.parseFloat(amount);
+    if (!toPrincipal.trim()) {
+      ghToast({ title: "Recipient principal required", type: "error" });
       return;
     }
     if (!Number.isFinite(n) || n <= 0) {
-      ghToast({ title: "Valid amount required", type: "error" });
+      ghToast({ title: "Enter a valid ICP amount", type: "error" });
       return;
     }
-    if (n > icpBalance) {
+    if (n + 0.0001 > icpBalance) {
       ghToast({
         title: "Insufficient balance",
-        description: `Available ${icpBalance.toFixed(2)} ICP`,
+        description: `Available ${icpBalance.toFixed(4)} ICP (fee 0.0001 ICP)`,
         type: "error",
       });
       return;
     }
-    ghToast({
-      title: "Transfer drafted",
-      description: `${n} ICP → ${shortAccount(toAddr)} (demo · II next)`,
-      type: "success",
-    });
-    setTransferOpen(false);
-    setToAddr("");
-    setAmount("");
-    setMemo("");
+    setSending(true);
+    try {
+      const result = await withdrawPlayIcp(n, toPrincipal.trim(), identity);
+      if (!result.ok) {
+        ghToast({ title: "Transfer failed", description: result.err, type: "error" });
+        return;
+      }
+      ghToast({
+        title: "ICP sent",
+        description: `${(n - 0.0001).toFixed(4)} ICP → ${shortAccount(toPrincipal.trim())}`,
+        type: "success",
+      });
+      setTransferOpen(false);
+      setToPrincipal("");
+      setAmount("");
+      await refresh(false);
+    } finally {
+      setSending(false);
+    }
   };
 
   if (!isLoggedIn) {
     return (
       <VStack align="stretch" gap="phi4" pb="phi4">
         <GhSurface variant="glass" p="phi5">
-          <VStack align="flex-start" gap="phi3" maxW="28rem">
+          <VStack align="flex-start" gap="phi3" maxW="30rem">
             <GhBadge tone="brand">
               <Wallet size={11} /> Wallet
             </GhBadge>
             <Heading fontFamily="heading" fontSize="2xl" fontWeight="extrabold">
-              Play balance
+              Your play balance
             </Heading>
             <Text color="fg.muted" fontSize="sm" lineHeight="1.6">
-              One ICP subaccount for challenges and tournaments, plus Assets As
-              Attributes tokens for battle loadouts. No multi-wallet clutter.
+              One ICP subaccount held by the Gamerholic canister for challenges,
+              tournaments and the arcade. Connect with the same identity you use
+              to play — there is no separate wallet to install.
             </Text>
             <GhButton
               variant="primary"
-              onClick={loginDemo}
+              onClick={() => void login()}
               leftIcon={<Wallet size={16} />}
             >
-              Enter demo wallet
+              Connect wallet
             </GhButton>
           </VStack>
         </GhSurface>
@@ -127,7 +171,6 @@ export function WalletView() {
 
   return (
     <VStack align="stretch" gap={{ base: "phi4", md: "phi5" }} pb="phi4">
-      {/* Single ICP subaccount hero */}
       <Box
         position="relative"
         borderRadius="3xl"
@@ -178,26 +221,41 @@ export function WalletView() {
                   Play subaccount · ICP
                 </Text>
                 <Text fontSize="xs" color="fg.muted">
-                  {profile?.username ?? "you"} · challenges & tournaments
+                  {profile?.username ?? shortAccount(principal)} · held by gh_backend
                 </Text>
               </Box>
             </HStack>
-            <GhBadge tone="live" pulse>
-              Connected
-            </GhBadge>
+            <HStack gap="2">
+              <GhBadge tone="live" pulse>
+                Connected
+              </GhBadge>
+              <GhButton
+                size="xs"
+                variant="ghost"
+                onClick={() => void refresh(true)}
+                leftIcon={<RefreshCw size={13} />}
+                disabled={loading}
+              >
+                Refresh
+              </GhButton>
+            </HStack>
           </HStack>
 
           <HStack align="baseline" gap="2" mb="phi1">
-            <Text
-              fontFamily="heading"
-              fontSize={{ base: "3xl", md: "4xl" }}
-              fontWeight="extrabold"
-              className="gh-text-volt"
-              lineHeight="1"
-              fontVariantNumeric="tabular-nums"
-            >
-              {icpBalance.toFixed(2)}
-            </Text>
+            {loading && !wallet ? (
+              <Spinner size="md" color="brand.fg" />
+            ) : (
+              <Text
+                fontFamily="heading"
+                fontSize={{ base: "3xl", md: "4xl" }}
+                fontWeight="extrabold"
+                className="gh-text-volt"
+                lineHeight="1"
+                fontVariantNumeric="tabular-nums"
+              >
+                {icpBalance.toFixed(2)}
+              </Text>
+            )}
             <Text
               fontFamily="heading"
               fontWeight="bold"
@@ -207,25 +265,41 @@ export function WalletView() {
               ICP
             </Text>
           </HStack>
-          <Text fontSize="sm" color="fg.muted" mb="phi2" maxW="28rem" lineHeight="1.5">
-            Your only ICP balance for Gamerholic. Deposit here to stake
-            challenges and tournament entries. Attribute tokens are listed below.
+          <Text fontSize="sm" color="fg.muted" mb="phi2" maxW="30rem" lineHeight="1.5">
+            Deposits go to the account below. The same balance funds challenges,
+            tournament entries and arcade stakes.
           </Text>
-          <Text
-            fontFamily="mono"
-            fontSize="2xs"
-            color="fg.subtle"
-            mb="phi4"
-            wordBreak="break-all"
-          >
-            {shortAccount(depositAddress, 16, 12)}
-          </Text>
+
+          {depositAddress ? (
+            <Text
+              fontFamily="mono"
+              fontSize="2xs"
+              color="fg.subtle"
+              mb="phi4"
+              wordBreak="break-all"
+            >
+              {shortAccount(depositAddress, 18, 14)}
+            </Text>
+          ) : (
+            <Text fontSize="xs" color="fg.subtle" mb="phi4">
+              Loading your deposit account…
+            </Text>
+          )}
+
+          {error ? (
+            <Box mb="phi3">
+              <GhAlert tone="error" title="Wallet read failed">
+                {error}
+              </GhAlert>
+            </Box>
+          ) : null}
 
           <HStack gap="phi2" flexWrap="wrap">
             <GhButton
               variant="primary"
               leftIcon={<QrCode size={16} />}
               onClick={() => setDepositOpen(true)}
+              disabled={!depositAddress}
             >
               Deposit ICP
             </GhButton>
@@ -233,23 +307,15 @@ export function WalletView() {
               variant="outline"
               leftIcon={<Send size={16} />}
               onClick={() => setTransferOpen((v) => !v)}
-              rightIcon={
-                transferOpen ? (
-                  <ChevronUp size={14} />
-                ) : (
-                  <ChevronDown size={14} />
-                )
-              }
             >
-              Transfer
+              Send ICP
             </GhButton>
             <GhButton
               variant="soft"
               size="sm"
               leftIcon={<Copy size={14} />}
-              onClick={() =>
-                copy(depositAddress, "Play subaccount address copied")
-              }
+              onClick={() => copy(depositAddress, "Deposit account copied")}
+              disabled={!depositAddress}
             >
               Copy address
             </GhButton>
@@ -257,74 +323,52 @@ export function WalletView() {
         </Box>
       </Box>
 
-      {/* Transfer show/hide */}
       {transferOpen ? (
         <GhSurface variant="elevated" p="phi4" id="gh-wallet-transfer">
           <HStack justify="space-between" mb="phi3" flexWrap="wrap" gap="2">
             <HStack gap="2">
               <Send size={16} color="var(--gh-colors-brand-fg)" />
               <Text fontFamily="heading" fontWeight="extrabold" fontSize="sm">
-                Transfer ICP
+                Send ICP from play subaccount
               </Text>
             </HStack>
-            <GhButton
-              size="sm"
-              variant="ghost"
-              onClick={() => setTransferOpen(false)}
-            >
+            <GhButton size="sm" variant="ghost" onClick={() => setTransferOpen(false)}>
               Hide
             </GhButton>
           </HStack>
           <VStack align="stretch" gap="phi3">
             <Text fontSize="xs" color="fg.muted">
-              From play subaccount · available{" "}
-              <strong style={{ color: "var(--gh-colors-brand-fg)" }}>
-                {icpBalance.toFixed(2)} ICP
-              </strong>
+              Available <strong style={{ color: "var(--gh-colors-brand-fg)" }}>{icpBalance.toFixed(4)} ICP</strong>
+              . The 0.0001 ICP ledger fee is paid from this balance.
             </Text>
-            <GhField label="To principal / account" required>
+            <GhField label="Recipient principal" required>
               <GhInput
-                value={toAddr}
-                onChange={(e) => setToAddr(e.target.value)}
-                placeholder="Recipient principal or account"
+                value={toPrincipal}
+                onChange={(e) => setToPrincipal(e.target.value)}
+                placeholder="aaaaa-aa…"
                 fontFamily="mono"
                 fontSize="sm"
               />
             </GhField>
-            <HStack gap="phi2" flexWrap="wrap" align="flex-start">
-              <Box flex="1" minW="8rem">
-                <GhField label="Amount (ICP)" required>
-                  <GhInput
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    tone="brand"
-                  />
-                </GhField>
-              </Box>
-              <Box flex="1" minW="8rem">
-                <GhField label="Memo (optional)">
-                  <GhInput
-                    value={memo}
-                    onChange={(e) => setMemo(e.target.value)}
-                    placeholder="Note"
-                  />
-                </GhField>
-              </Box>
-            </HStack>
-            <GhAlert tone="brand" title="Demo transfer">
-              Signing with Internet Identity attaches here. On-page form so II
-              opens cleanly (not inside a modal).
-            </GhAlert>
+            <GhField label="Amount (ICP)" required>
+              <GhInput
+                type="number"
+                min="0"
+                step="0.0001"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                tone="brand"
+                maxW="12rem"
+              />
+            </GhField>
             <HStack gap="phi2">
               <GhButton
                 variant="primary"
                 leftIcon={<ArrowUpRight size={16} />}
-                onClick={submitTransfer}
+                onClick={() => void submitTransfer()}
+                disabled={sending}
               >
-                Send ICP
+                {sending ? "Sending…" : "Send ICP"}
               </GhButton>
               <GhButton variant="ghost" onClick={() => setTransferOpen(false)}>
                 Cancel
@@ -334,94 +378,80 @@ export function WalletView() {
         </GhSurface>
       ) : null}
 
-      {/* Assets As Attributes */}
-      <AttributeBalancesSection />
-
-      {/* Activity */}
       <Box>
-        <Text
-          fontFamily="heading"
-          fontSize="2xs"
-          fontWeight="bold"
-          letterSpacing="0.14em"
-          textTransform="uppercase"
-          color="fg.subtle"
-          mb="phi2"
-        >
-          Recent activity
-        </Text>
+        <HStack justify="space-between" mb="phi2" flexWrap="wrap" gap="2">
+          <Text
+            fontFamily="heading"
+            fontSize="2xs"
+            fontWeight="bold"
+            letterSpacing="0.14em"
+            textTransform="uppercase"
+            color="fg.subtle"
+          >
+            Recent account activity
+          </Text>
+          <Text fontSize="2xs" color="fg.subtle">
+            last {wallet?.activity.length ?? 0} on-chain events
+          </Text>
+        </HStack>
         <VStack align="stretch" gap="phi2">
-          {DEMO_WALLET_TX.map((tx) => (
-            <GhSurface key={tx.id} variant="glass" p="phi3">
-              <Flex justify="space-between" align="center" gap="phi2">
-                <HStack gap="phi2" minW="0">
-                  <Box
-                    w="9"
-                    h="9"
-                    borderRadius="lg"
-                    bg={
-                      tx.amount.startsWith("+")
-                        ? "brand.muted"
-                        : "blackAlpha.400"
-                    }
-                    color={
-                      tx.amount.startsWith("+") ? "brand.fg" : "fg.muted"
-                    }
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                    flexShrink={0}
-                  >
-                    {tx.amount.startsWith("+") ? (
-                      <ArrowDownLeft size={16} />
-                    ) : (
-                      <ArrowUpRight size={16} />
-                    )}
-                  </Box>
-                  <Box minW="0">
-                    <Text
-                      fontFamily="heading"
-                      fontWeight="bold"
-                      fontSize="sm"
-                      lineClamp={1}
+          {wallet?.activity.length ? (
+            wallet.activity.map((tx, index) => (
+              <GhSurface key={`${tx.at}-${index}`} variant="glass" p="phi3">
+                <Flex justify="space-between" align="center" gap="phi2">
+                  <HStack gap="phi2" minW="0">
+                    <Box
+                      w="9"
+                      h="9"
+                      borderRadius="lg"
+                      bg="blackAlpha.400"
+                      color="fg.muted"
+                      display="flex"
+                      alignItems="center"
+                      justifyContent="center"
+                      flexShrink={0}
                     >
-                      {tx.label}
-                    </Text>
-                    <Text fontSize="2xs" color="fg.subtle">
-                      {formatWhen(tx.at)} · {tx.status}
-                    </Text>
-                  </Box>
-                </HStack>
-                <Text
-                  fontFamily="heading"
-                  fontWeight="extrabold"
-                  fontSize="sm"
-                  color={
-                    tx.amount.startsWith("+") ? "brand.fg" : "fg.default"
-                  }
-                  flexShrink={0}
-                >
-                  {tx.amount}
-                </Text>
-              </Flex>
+                      <ArrowDownLeft size={16} />
+                    </Box>
+                    <Box minW="0">
+                      <Text
+                        fontFamily="heading"
+                        fontWeight="bold"
+                        fontSize="sm"
+                        lineClamp={2}
+                      >
+                        {tx.text}
+                      </Text>
+                      <Text fontSize="2xs" color="fg.subtle">
+                        {formatWhen(tx.at)}
+                      </Text>
+                    </Box>
+                  </HStack>
+                </Flex>
+              </GhSurface>
+            ))
+          ) : (
+            <GhSurface variant="glass" p="phi4">
+              <Text fontSize="sm" color="fg.muted">
+                No wallet activity recorded yet. Deposits and game settlements
+                appear here as the canister logs them.
+              </Text>
             </GhSurface>
-          ))}
+          )}
         </VStack>
       </Box>
 
-      <GhAlert tone="attr" title="What you can stake">
-        Challenges and tournaments accept{" "}
-        <strong>ICP</strong> and/or{" "}
-        <strong>Assets As Attributes</strong> tokens only. Deposit ICP to this
-        subaccount before entering pots.
+      <GhAlert tone="attr" title="Attribute tokens">
+        Attribute token balances are not indexed in this wallet build yet. The
+        live balance above is the ICP play subaccount only; do not send attribute
+        tokens to this ICP account.
       </GhAlert>
 
-      {/* Deposit QR modal — subaccount only */}
       <GhModal
         open={depositOpen}
         onOpenChange={setDepositOpen}
         title="Deposit ICP"
-        description="Send ICP to your play subaccount. Used for challenges and tournaments."
+        description="Send ICP to this account. The canister credits your play subaccount."
         tone="brand"
         size="md"
         footer={
@@ -431,24 +461,26 @@ export function WalletView() {
         }
       >
         <VStack align="stretch" gap="phi3">
-          <Box
-            mx="auto"
-            p="phi3"
-            borderRadius="2xl"
-            borderWidth="1px"
-            borderColor="border.brand"
-            bg="white"
-            boxShadow="glow"
-          >
-            <QRCodeSVG
-              value={depositAddress}
-              size={200}
-              level="M"
-              includeMargin
-              bgColor="#ffffff"
-              fgColor="#0d0b1a"
-            />
-          </Box>
+          {depositAddress ? (
+            <Box
+              mx="auto"
+              p="phi3"
+              borderRadius="2xl"
+              borderWidth="1px"
+              borderColor="border.brand"
+              bg="white"
+              boxShadow="glow"
+            >
+              <QRCodeSVG
+                value={depositAddress}
+                size={200}
+                level="M"
+                includeMargin
+                bgColor="#ffffff"
+                fgColor="#0d0b1a"
+              />
+            </Box>
+          ) : null}
 
           <Box
             p="phi3"
@@ -465,7 +497,7 @@ export function WalletView() {
               textTransform="uppercase"
               mb="1"
             >
-              {DEMO_WALLET.subaccountLabel}
+              Gamerholic play subaccount
             </Text>
             <Text
               fontFamily="mono"
@@ -474,191 +506,53 @@ export function WalletView() {
               wordBreak="break-all"
               lineHeight="1.5"
             >
-              {depositAddress}
+              {depositAddress || "Loading…"}
             </Text>
             <HStack gap="2" mt="phi2">
               <GhButton
                 size="sm"
                 variant="soft"
                 leftIcon={<Copy size={14} />}
-                onClick={() =>
-                  copy(depositAddress, "Play subaccount address copied")
-                }
+                onClick={() => copy(depositAddress, "Deposit account copied")}
+                disabled={!depositAddress}
               >
                 Copy address
               </GhButton>
             </HStack>
           </Box>
 
+          {wallet ? (
+            <Box
+              p="phi3"
+              borderRadius="xl"
+              borderWidth="1px"
+              borderColor="border.default"
+              bg="blackAlpha.300"
+            >
+              <Text fontSize="2xs" color="fg.subtle">
+                ICRC-1 owner
+              </Text>
+              <Text fontFamily="mono" fontSize="2xs" wordBreak="break-all" mb="2">
+                {wallet.owner}
+              </Text>
+              <Text fontSize="2xs" color="fg.subtle">
+                Subaccount (hex)
+              </Text>
+              <Text fontFamily="mono" fontSize="2xs" wordBreak="break-all">
+                {Array.from(wallet.subaccount, (b) => b.toString(16).padStart(2, "0")).join("")}
+              </Text>
+            </Box>
+          ) : null}
+
           <HStack gap="2" color="fg.muted" fontSize="xs" align="flex-start">
             <Shield size={14} style={{ flexShrink: 0, marginTop: 2 }} />
             <Text>
-              Send only ICP. Attribute tokens are separate ICRC assets — they
-              show under Assets As Attributes after on-chain sync.
+              Send only ICP to this account. The address is derived from your
+              principal and the Gamerholic canister; it is not a personal wallet.
             </Text>
           </HStack>
         </VStack>
       </GhModal>
     </VStack>
-  );
-}
-
-function AttributeBalancesSection() {
-  const rows = getAttributeBalanceRows();
-  const total = totalAttributeUnits();
-
-  return (
-    <Box
-      borderRadius="3xl"
-      borderWidth="1px"
-      borderColor="attr.solid"
-      overflow="hidden"
-      boxShadow="glow-attr"
-    >
-      <Box h="1.5" bg="linear-gradient(90deg, #8b5cf6, #a3ff3d, #f43fa8)" />
-      <Box p={{ base: "phi3", md: "phi4" }}>
-        <Flex
-          justify="space-between"
-          align={{ base: "flex-start", sm: "center" }}
-          gap="phi2"
-          mb="phi3"
-          direction={{ base: "column", sm: "row" }}
-        >
-          <Box>
-            <HStack gap="2" mb="1" flexWrap="wrap">
-              <Sparkles size={16} color="var(--gh-colors-attr-fg)" />
-              <Text fontFamily="heading" fontWeight="extrabold" fontSize="md">
-                Assets As Attributes
-              </Text>
-              <GhBadge tone="attr">On-chain</GhBadge>
-              <GhBadge tone="muted">DB sync</GhBadge>
-            </HStack>
-            <Text fontSize="xs" color="fg.muted" maxW="28rem" lineHeight="1.5">
-              Stake or equip in battles. Can also be used as challenge/tournament
-              stakes alongside ICP. Mirrored in{" "}
-              <Text as="span" fontFamily="mono" color="attr.fg">
-                gh_attribute_balances
-              </Text>
-              .
-            </Text>
-          </Box>
-          <VStack align={{ base: "flex-start", sm: "flex-end" }} gap="0">
-            <Text
-              fontFamily="heading"
-              fontSize="2xs"
-              fontWeight="bold"
-              letterSpacing="0.1em"
-              textTransform="uppercase"
-              color="attr.fg"
-            >
-              Total units
-            </Text>
-            <Text
-              fontFamily="heading"
-              fontWeight="extrabold"
-              fontSize="xl"
-              color="attr.fg"
-              fontVariantNumeric="tabular-nums"
-            >
-              {total.toLocaleString()}
-            </Text>
-          </VStack>
-        </Flex>
-
-        <Grid
-          templateColumns={{
-            base: "1fr 1fr",
-            sm: "repeat(2, 1fr)",
-            md: "repeat(4, 1fr)",
-          }}
-          gap="phi2"
-        >
-          {rows.map((row) => (
-            <Box
-              key={row.id}
-              p="phi3"
-              borderRadius="xl"
-              borderWidth="1px"
-              borderColor={`${row.color}55`}
-              bg="blackAlpha.400"
-              transition="transform 0.15s, box-shadow 0.15s"
-              _hover={{
-                transform: "translateY(-2px)",
-                boxShadow: `0 0 0 1px ${row.color}66, 0 12px 28px -12px ${row.color}55`,
-              }}
-            >
-              <HStack gap="phi2" mb="phi2">
-                <Box
-                  w="10"
-                  h="10"
-                  borderRadius="lg"
-                  overflow="hidden"
-                  borderWidth="1px"
-                  borderColor={`${row.color}88`}
-                  flexShrink={0}
-                  bg="blackAlpha.500"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={row.icon}
-                    alt=""
-                    width={40}
-                    height={40}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                    }}
-                  />
-                </Box>
-                <Box minW="0">
-                  <Text
-                    fontFamily="heading"
-                    fontWeight="extrabold"
-                    fontSize="sm"
-                    lineClamp={1}
-                  >
-                    {row.name}
-                  </Text>
-                  <Text fontSize="2xs" color="fg.subtle" fontFamily="mono">
-                    {row.symbol}
-                  </Text>
-                </Box>
-              </HStack>
-              <Text
-                fontFamily="heading"
-                fontWeight="extrabold"
-                fontSize="lg"
-                style={{ color: row.color }}
-                fontVariantNumeric="tabular-nums"
-                lineHeight="1.1"
-              >
-                {row.balance.toLocaleString()}
-              </Text>
-              <Text fontSize="2xs" color="fg.subtle" mt="1" lineClamp={2}>
-                {row.blurb}
-              </Text>
-            </Box>
-          ))}
-        </Grid>
-
-        <HStack mt="phi3" gap="phi2" flexWrap="wrap">
-          <Link href="/attributes">
-            <GhButton
-              size="sm"
-              variant="attr"
-              rightIcon={<Sparkles size={14} />}
-            >
-              Attribute catalog
-            </GhButton>
-          </Link>
-          <Link href="/battle">
-            <GhButton size="sm" variant="outline">
-              Equip & battle
-            </GhButton>
-          </Link>
-        </HStack>
-      </Box>
-    </Box>
   );
 }

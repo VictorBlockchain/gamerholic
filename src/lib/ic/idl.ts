@@ -893,6 +893,23 @@ export const idlFactory = ({ IDL: I }: { IDL: typeof IDL }) => {
     /** Play-subaccount ICP balance (e8s) for a user principal */
     getUserICPBalance: I.Func([I.Principal], [I.Nat], []),
     getUserDepositSubaccount: I.Func([I.Principal], [I.Vec(I.Nat8)], ["query"]),
+    /** Caller-scoped wallet: owner + deterministic play subaccount */
+    getMyDepositAccount: I.Func(
+      [],
+      [I.Record({ owner: I.Principal, subaccount: I.Vec(I.Nat8) })],
+      ["query"],
+    ),
+    getMyICPBalance: I.Func([], [I.Nat], []),
+    withdrawICP: I.Func(
+      [I.Nat, I.Principal],
+      [I.Record({ ok: I.Bool, err: I.Text })],
+      [],
+    ),
+    getUserActivity: I.Func(
+      [I.Text, I.Opt(I.Nat)],
+      [I.Vec(I.Tuple(I.Nat64, I.Text))],
+      [],
+    ),
     listGames: I.Func(
       [],
       [
