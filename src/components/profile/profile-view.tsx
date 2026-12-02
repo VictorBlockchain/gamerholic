@@ -14,6 +14,7 @@ import {
   VStack,
 } from "@chakra-ui/react";
 import {
+  ArrowUpRight,
   ChartCandlestick,
   Check,
   Coins,
@@ -59,6 +60,7 @@ import {
   upsertGamerProfile,
   type ArenaStats,
 } from "@/lib/ic/gamer-service";
+import { loadWallet } from "@/lib/ic/wallet-service";
 import {
   filterGamerholicAvatarXfts,
   GAMERHOLIC_AVATAR_LABEL_ID,
@@ -171,6 +173,7 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
     lossStreak: 0,
     bestWinStreak: 0,
   });
+  const [walletIcp, setWalletIcp] = useState<number | null>(null);
   const [portfolio, setPortfolio] = useState<ProfileMediaPortfolio>({
     gameAssets: [],
     mediaXfts: [],
@@ -267,6 +270,25 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
       cancelled = true;
     };
   }, [principal, p.principal, isOwn, identity]);
+
+  // Same balance source as the wallet card (caller-scoped getMyICPBalance).
+  useEffect(() => {
+    if (!isOwn || !isLoggedIn) {
+      setWalletIcp(null);
+      return;
+    }
+    let cancelled = false;
+    void loadWallet(identity)
+      .then((w) => {
+        if (!cancelled) setWalletIcp(Number(w.balanceE8s) / 1e8);
+      })
+      .catch(() => {
+        if (!cancelled) setWalletIcp(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOwn, isLoggedIn, identity]);
 
   const loadAssets = useCallback(async () => {
     // Prefer linked Afta principal for portfolio (XFT ownership lives there)
@@ -816,15 +838,11 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
         </Box>
 
         {/* Avatar + name strip */}
-        <Box px={{ base: "phi3", md: "phi5" }} pb="phi4" mt="-3.5rem" position="relative">
-          <Flex
-            direction={{ base: "column", sm: "row" }}
-            gap="phi3"
-            align={{ sm: "flex-end" }}
-          >
+        <Box px={{ base: "phi3", md: "phi5" }} pb={{ base: "phi3", md: "phi4" }} mt="-3.5rem" position="relative">
+          <Flex direction="row" gap={{ base: "3", md: "phi3" }} align="flex-end">
             <Box
-              w={{ base: "5.5rem", md: "6.5rem" }}
-              h={{ base: "5.5rem", md: "6.5rem" }}
+              w={{ base: "5.25rem", md: "6.5rem" }}
+              h={{ base: "5.25rem", md: "6.5rem" }}
               borderRadius="2xl"
               borderWidth="3px"
               borderColor="border.brand"
@@ -847,11 +865,13 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
                 />
               )}
             </Box>
-            <Box flex="1" minW="0" pb={{ sm: "1" }}>
-              <HStack gap="2" mb="1" flexWrap="wrap">
-                <GhBadge tone="brand" pulse>
-                  You
-                </GhBadge>
+            <Box flex="1" minW="0" pb="0.5">
+              <HStack gap="1.5" mb="1" flexWrap="wrap">
+                {isOwn ? (
+                  <GhBadge tone="brand" pulse>
+                    You
+                  </GhBadge>
+                ) : null}
                 <GhBadge tone="muted">Lv {(editing ? draft : p).level}</GhBadge>
                 {display.dexstaXftId ? (
                   <GhBadge tone="attr">
@@ -870,16 +890,19 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
                 fontSize={{ base: "xl", md: "2xl" }}
                 fontWeight="extrabold"
                 letterSpacing="0.03em"
+                lineHeight="1.1"
                 color="#ffffff"
                 style={{ color: "#ffffff" }}
                 textShadow="0 2px 16px rgba(0,0,0,0.85)"
+                truncate
               >
                 {(editing ? draft : p).username || "Gamer"}
               </Heading>
               <Text
                 fontSize="sm"
                 color="whiteAlpha.900"
-                mt="0.5"
+                mt="1"
+                truncate
                 style={{ color: "rgba(255,255,255,0.92)" }}
               >
                 {(editing ? draft : p).gamertag || "—"}
@@ -889,47 +912,124 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
                 fontSize="2xs"
                 color="whiteAlpha.700"
                 mt="1"
+                truncate
                 style={{ color: "rgba(255,255,255,0.7)" }}
                 title={(editing ? draft : p).principal || undefined}
               >
                 {shortPrincipal((editing ? draft : p).principal)}
               </Text>
-              {!editing && p.bio ? (
-                <Text
-                  fontSize="sm"
-                  color="whiteAlpha.900"
-                  mt="phi2"
-                  maxW="32rem"
-                  lineHeight="1.55"
-                  style={{ color: "rgba(255,255,255,0.9)" }}
-                >
-                  {p.bio}
-                </Text>
-              ) : null}
-              <Box
-                mt="phi2"
-                h="1.5"
-                maxW="16rem"
-                bg="blackAlpha.500"
-                borderRadius="full"
-                overflow="hidden"
-              >
-                <Box
-                  h="100%"
-                  w={`${(editing ? draft : p).xpProgress}%`}
-                  bg="linear-gradient(90deg, #a3ff3d, #8b5cf6)"
-                />
-              </Box>
-              <Text
-                fontSize="2xs"
-                color="whiteAlpha.700"
-                mt="1"
-                style={{ color: "rgba(255,255,255,0.7)" }}
-              >
-                Season XP {(editing ? draft : p).xpProgress}%
-              </Text>
             </Box>
           </Flex>
+
+          {!editing && p.bio ? (
+            <Text
+              fontSize="sm"
+              color="whiteAlpha.900"
+              mt="phi3"
+              maxW="36rem"
+              lineHeight="1.55"
+              style={{ color: "rgba(255,255,255,0.9)" }}
+            >
+              {p.bio}
+            </Text>
+          ) : null}
+
+          <Box mt="phi3">
+            <Box
+              h="1.5"
+              bg="blackAlpha.500"
+              borderRadius="full"
+              overflow="hidden"
+            >
+              <Box
+                h="100%"
+                w={`${(editing ? draft : p).xpProgress}%`}
+                bg="linear-gradient(90deg, #a3ff3d, #8b5cf6)"
+              />
+            </Box>
+            <Text
+              fontSize="2xs"
+              color="whiteAlpha.700"
+              mt="1"
+              style={{ color: "rgba(255,255,255,0.7)" }}
+            >
+              Season XP {(editing ? draft : p).xpProgress}%
+            </Text>
+          </Box>
+
+          {isOwn ? (
+            <Flex
+              mt="phi3"
+              align="center"
+              justify="space-between"
+              gap="2"
+              px={{ base: "2.5", sm: "3" }}
+              py="2.5"
+              borderRadius="2xl"
+              borderWidth="1px"
+              borderColor="border.brand"
+              bg="rgba(7, 6, 18, 0.78)"
+            >
+              <HStack gap="2.5" minW="0">
+                <Box
+                  w="9"
+                  h="9"
+                  borderRadius="xl"
+                  bg="brand.muted"
+                  color="brand.fg"
+                  borderWidth="1px"
+                  borderColor="border.brand"
+                  display="flex"
+                  alignItems="center"
+                  justifyContent="center"
+                  flexShrink={0}
+                >
+                  <Wallet size={16} />
+                </Box>
+                <Box minW="0">
+                  <Text
+                    fontFamily="heading"
+                    fontSize="2xs"
+                    fontWeight="bold"
+                    letterSpacing="0.14em"
+                    textTransform="uppercase"
+                    color="brand.fg"
+                  >
+                    Wallet · ICP
+                  </Text>
+                  <HStack align="baseline" gap="1.5" mt="0.5">
+                    <Text
+                      fontFamily="heading"
+                      fontWeight="extrabold"
+                      fontSize={{ base: "lg", md: "xl" }}
+                      lineHeight="1"
+                      className="gh-text-volt"
+                      fontVariantNumeric="tabular-nums"
+                    >
+                      {walletIcp == null ? "—" : walletIcp.toFixed(2)}
+                    </Text>
+                    <Text
+                      fontFamily="heading"
+                      fontWeight="bold"
+                      fontSize="xs"
+                      color="brand.fg"
+                    >
+                      ICP
+                    </Text>
+                  </HStack>
+                </Box>
+              </HStack>
+              <Link href="/wallet" style={{ textDecoration: "none", flexShrink: 0 }}>
+                <GhButton
+                  size="sm"
+                  variant="primary"
+                  rightIcon={<ArrowUpRight size={14} />}
+                >
+                  Wallet
+                </GhButton>
+              </Link>
+            </Flex>
+          ) : null}
         </Box>
       </Box>
 
@@ -1569,8 +1669,10 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
               tone="brand"
             />
             <EarnStat
-              label="Subaccount"
-              value={`${stats.subaccountIcp.toFixed(2)} ICP`}
+              label="Wallet"
+              value={
+                walletIcp == null ? "—" : `${walletIcp.toFixed(2)} ICP`
+              }
               tone="live"
             />
           </SimpleGrid>

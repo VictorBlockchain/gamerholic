@@ -264,7 +264,7 @@ export async function createEsportsBetableMarket(
 
   const sub = Array.from(input.escrowSubaccount);
   if (sub.length !== 32) {
-    throw new Error("Escrow subaccount must be 32 bytes");
+    throw new Error("Escrow account must be 32 bytes");
   }
 
   const license: [] | [bigint] =

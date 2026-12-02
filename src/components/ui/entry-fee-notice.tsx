@@ -38,7 +38,7 @@ function settleNote(kind: EntryFeeKind): string {
   const tPlatPct = tournamentPlatformBps / 100;
   const vaultPct = vaultBps / 100;
   if (kind === "challenge") {
-    return `On claim: winner gets remainder after platform ~${huPlatPct}% · vault ${vaultPct}% · monitor ${modPct}% (if assigned). Credits go to play subaccounts. Live rates are admin-set.`;
+    return `On claim: winner gets remainder after platform ~${huPlatPct}% · vault ${vaultPct}% · monitor ${modPct}% (if assigned). Credits go to wallets. Live rates are admin-set.`;
   }
   if (kind === "tournament") {
     return `On claim: winner remainder · host ~${hostPct}% · platform ~${tPlatPct}% · vault ${vaultPct}% · mod ${modPct}% if set. Live rates are admin-set.`;
@@ -75,7 +75,7 @@ export function EntryFeeNotice({
     return (
       <Text fontSize="2xs" color="prize.fg" fontWeight="bold">
         {label} {formatIcpAmt(n)} · +{formatIcpAmt(ICP_TRANSFER_FEE)} ledger ·
-        total {formatIcpAmt(total)} from play sub
+        total {formatIcpAmt(total)} from wallet
       </Text>
     );
   }
@@ -121,7 +121,7 @@ export function EntryFeeNotice({
           borderColor="whiteAlpha.200"
         >
           <Text fontWeight="extrabold" color="prize.fg">
-            Debited from play subaccount
+            Debited from wallet
           </Text>
           <Text
             fontFamily="heading"

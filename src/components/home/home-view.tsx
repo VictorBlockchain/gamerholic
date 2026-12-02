@@ -714,7 +714,7 @@ export function HomeView() {
           title="Money matches. Tonight."
           sell="1v1 escrow: deposit, play, report, claim. For a stake tonight — not next quarter's roadmap."
           points={[
-            "Deterministic escrow subaccounts",
+            "Deterministic escrow accounts",
             "Mutual cancel & report winner",
             "ICP / ICRC stakes",
             "Wallet = gamer ID",

@@ -864,7 +864,7 @@ export function AdminShopPanel({ isAdmin }: { isAdmin: boolean }) {
                           </Text>
                           <Text fontSize="2xs" color="fg.subtle">
                             {o.shipping.name} · {o.shipping.email}
-                            {o.paidFromPlaySub ? " · paid play sub" : ""}
+                            {o.paidFromPlaySub ? " · paid from wallet" : ""}
                           </Text>
                         </Box>
                         <HStack gap="2">

@@ -258,7 +258,7 @@ export function describePayoutRules(topN: PayoutTopN | number): string {
   const w = payoutWeights(n);
   return (
     `Each cabinet has its own escrow. Top ${n} above your score share ${(PRIZE_BPS / 100).toFixed(1)}% of the fee ` +
-    `(weights ${w.join("/")}) as claimable earnings. New high score → fee refunded to your play subaccount. ` +
+    `(weights ${w.join("/")}) as claimable earnings. New high score → fee refunded to your wallet. ` +
     `Creator 3% · platform 1.5% on non-record plays. Prize / creator earnings require claim.`
   );
 }

@@ -1290,7 +1290,7 @@ function GamesTab({
     if (pot.buyInIcp > 0) {
       ghToast({
         title: "Fees on join",
-        description: `Buy-in ${pot.buyInIcp} ICP + 0.0001 ledger fee from play sub → room escrow`,
+        description: `Buy-in ${pot.buyInIcp} ICP + 0.0001 ledger fee from your wallet → room escrow`,
         type: "info",
       });
     }
@@ -1476,7 +1476,7 @@ function GamesTab({
     if (pot.buyInIcp > 0 && !winnerPrincipal) {
       ghToast({
         title: "Sign in with II",
-        description: "ICP claim needs your principal for the play subaccount.",
+        description: "ICP claim needs your principal for your wallet.",
         type: "error",
       });
       return;
@@ -1485,7 +1485,7 @@ function GamesTab({
       title: "Claiming win",
       description:
         pot.buyInIcp > 0
-          ? "Native ICP: winner + room host play subs · platform · vault"
+          ? "Native ICP: winner + room host wallets · platform · vault"
           : "Free FFA · win recorded on the board.",
       contextLine: `${pot.game} · @${pot.winner}`,
       tone: "prize",
@@ -1499,12 +1499,12 @@ function GamesTab({
               ? "distributeRoomChallengePrizeNativeICP"
               : "No pot",
         },
-        { key: "d", label: "Done", detail: "Play subaccount credited" },
+        { key: "d", label: "Done", detail: "Wallet credited" },
       ],
       successTitle: "Claimed",
       successDetail:
         pot.buyInIcp > 0
-          ? "ICP sent to play subaccounts (winner · host · vault · platform)"
+          ? "ICP sent to wallets (winner · host · vault · platform)"
           : "Win claimed · free table",
       action: async (setStep) => {
         setStep(0);
@@ -2074,7 +2074,7 @@ function PotCard({
     hostEarn = full
       ? "Table full · game host can start"
       : pot.buyInIcp > 0 && !alreadySeated
-        ? `Buy-in ${pot.buyInIcp} ICP + 0.0001 ledger · play sub`
+        ? `Buy-in ${pot.buyInIcp} ICP + 0.0001 ledger · wallet`
         : pot.buyInIcp > 0
           ? "Seats filling · one winner after start"
           : "Seats filling · free FFA";

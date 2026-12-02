@@ -34,6 +34,7 @@ import {
 import { listChallenges } from "@/lib/ic/challenge-service";
 import { listTournaments } from "@/lib/ic/tournament-service";
 import { isCanisterConfigured } from "@/lib/ic/canisters";
+import { loadWallet } from "@/lib/ic/wallet-service";
 import { useSession } from "@/components/providers/session-context";
 import {
   canAcceptChallenge,
@@ -84,6 +85,7 @@ export function MyArenaPanel({ user }: { user: ChatUser }) {
   const { principal, profile, identity, isLoggedIn, login } = useSession();
   const [expanded, setExpanded] = useState(true);
   const [stats, setStats] = useState<ArenaStats | null>(null);
+  const [walletIcp, setWalletIcp] = useState<number | null>(null);
   const [headsUp, setHeadsUp] = useState<ChallengeDetail[]>([]);
   const [registered, setRegistered] = useState<TournamentDetail[]>([]);
   const [monitor, setMonitor] = useState<ChallengeDetail[]>([]);
@@ -110,7 +112,7 @@ export function MyArenaPanel({ user }: { user: ChatUser }) {
     async (opts?: { quiet?: boolean }) => {
       if (!opts?.quiet) setLoading(true);
       try {
-        const [s, challenges, tournaments] = await Promise.all([
+        const [s, challenges, tournaments, icp] = await Promise.all([
           loadArenaStats(address, identity),
           isCanisterConfigured()
             ? listChallenges(identity).catch(() => [] as ChallengeDetail[])
@@ -118,8 +120,12 @@ export function MyArenaPanel({ user }: { user: ChatUser }) {
           isCanisterConfigured()
             ? listTournaments(identity).catch(() => [] as TournamentDetail[])
             : Promise.resolve([] as TournamentDetail[]),
+          loadWallet(identity)
+            .then((w) => Number(w.balanceE8s) / 1e8)
+            .catch(() => null),
         ]);
         setStats(s);
+        setWalletIcp(icp);
         const mine = (c: ChallengeDetail) =>
           c.creator.username === who ||
           c.opponent?.username === who ||
@@ -293,9 +299,11 @@ export function MyArenaPanel({ user }: { user: ChatUser }) {
               >
                 <StatTile
                   icon={<Wallet size={14} />}
-                  label="Play subaccount"
-                  value={`${s.subaccountIcp.toFixed(2)} ICP`}
-                  hint="Ledger when wired"
+                  label="Wallet"
+                  value={
+                    walletIcp == null ? "—" : `${walletIcp.toFixed(2)} ICP`
+                  }
+                  hint="ICP balance"
                 />
                 <StatTile
                   icon={<Swords size={14} />}
