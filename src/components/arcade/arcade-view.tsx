@@ -324,7 +324,7 @@ export function ArcadeView() {
                   textTransform="uppercase"
                   color="fg.subtle"
                 >
-                  Play subaccount
+                  Wallet
                 </Text>
                 <Text
                   fontFamily="heading"

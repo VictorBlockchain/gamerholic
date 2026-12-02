@@ -716,7 +716,7 @@ export default function UiKitPage() {
       <Section id="alert" title="Alert" sub="Inline banners for policy, errors, vault notes">
         <VStack align="stretch" gap="phi2">
           <GhAlert tone="brand" title="Non-custodial">
-            Escrow subaccounts hold stakes until report or mutual cancel. Gamerholic never holds your bag.
+            Escrow accounts hold stakes until report or mutual cancel. Gamerholic never holds your bag.
           </GhAlert>
           <GhAlert tone="prize" title="Host fee preview">
             2.5% of prize pot settles to the host principal on finalize.

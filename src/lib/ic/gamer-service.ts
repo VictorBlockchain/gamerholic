@@ -216,7 +216,7 @@ export function lowBalanceMessage(opts: {
   return (
     `Need ${formatIcpShort(opts.need)} ICP to ${opts.action} ` +
     `(have ${formatIcpShort(opts.balance)} ICP · short ${formatIcpShort(shortfall)} ICP). ` +
-    `Deposit to your Gamerholic play subaccount first.`
+    `Deposit to your Gamerholic wallet first.`
   );
 }
 

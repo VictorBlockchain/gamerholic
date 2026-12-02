@@ -115,7 +115,7 @@ export function LowBalanceAlert({
         {!hideCta ? (
           <Link href="/wallet" style={{ textDecoration: "none", width: "100%" }}>
             <GhButton variant="prize" size="sm" w="100%" leftIcon={<Wallet size={14} />}>
-              Deposit to play subaccount
+              Deposit to wallet
             </GhButton>
           </Link>
         ) : null}

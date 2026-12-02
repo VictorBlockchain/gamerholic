@@ -25,7 +25,7 @@ import {
 import { GhButton, GhAvatar } from "@/components/ui";
 import { useSession } from "@/components/providers/session-context";
 import { BRAND } from "@/lib/art";
-import { loadArenaStats } from "@/lib/ic/gamer-service";
+import { loadWallet } from "@/lib/ic/wallet-service";
 import {
   checkIsAdmin,
   listChainAdmins,
@@ -97,12 +97,12 @@ export function Header() {
       return;
     }
     let cancelled = false;
-    void loadArenaStats(principal, identity)
-      .then((s) => {
-        if (!cancelled) setIcpBalance(s.subaccountIcp ?? 0);
+    void loadWallet(identity)
+      .then((w) => {
+        if (!cancelled) setIcpBalance(Number(w.balanceE8s) / 1e8);
       })
       .catch(() => {
-        if (!cancelled) setIcpBalance(0);
+        if (!cancelled) setIcpBalance(null);
       });
     return () => {
       cancelled = true;
@@ -345,7 +345,7 @@ export function Header() {
                             textTransform="uppercase"
                             color="fg.subtle"
                           >
-                            Play balance
+                            Wallet
                           </Text>
                           <Text
                             fontFamily="heading"

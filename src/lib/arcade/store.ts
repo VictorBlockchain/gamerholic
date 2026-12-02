@@ -345,7 +345,7 @@ export function claimGameEarnings(
       kind: "claim_to_subaccount",
       token: "ICP",
       amount: icp,
-      note: "Claimed to play subaccount (local mirror; chain via claimArcadeWinningsOnChain)",
+      note: "Claimed to wallet (local mirror; chain via claimArcadeWinningsOnChain)",
     });
   }
   if (gamer > 0) {
@@ -357,7 +357,7 @@ export function claimGameEarnings(
       kind: "claim_to_subaccount",
       token: "GAMER",
       amount: gamer,
-      note: "Claimed to play subaccount",
+      note: "Claimed to wallet",
     });
   }
 
@@ -1438,7 +1438,7 @@ export function submitScore(
       kind: "high_score_refund",
       token,
       amount: ref,
-      note: "New high score — fee refunded to play subaccount",
+      note: "New high score — fee refunded to wallet",
     });
   } else if (settlement.kind === "distributed") {
     if (token === "ICP") {
@@ -1600,7 +1600,7 @@ export function debitPlayFee(
       return {
         ok: false,
         balances: bal,
-        error: `Need ${amount} ICP in play subaccount (have ${bal.icp.toFixed(4)})`,
+        error: `Need ${amount} ICP in your wallet (have ${bal.icp.toFixed(4)})`,
       };
     }
     bal.icp = Math.round((bal.icp - amount) * 1e8) / 1e8;
@@ -1609,7 +1609,7 @@ export function debitPlayFee(
       return {
         ok: false,
         balances: bal,
-        error: `Need ${amount} GAMER in play subaccount (have ${bal.gamer})`,
+        error: `Need ${amount} GAMER in your wallet (have ${bal.gamer})`,
       };
     }
     bal.gamer = Math.round((bal.gamer - amount) * 100) / 100;

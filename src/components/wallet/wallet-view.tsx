@@ -6,6 +6,7 @@ import {
   Flex,
   HStack,
   Heading,
+  SimpleGrid,
   Spinner,
   Text,
   VStack,
@@ -149,12 +150,12 @@ export function WalletView() {
               <Wallet size={11} /> Wallet
             </GhBadge>
             <Heading fontFamily="heading" fontSize="2xl" fontWeight="extrabold">
-              Your play balance
+              Your wallet
             </Heading>
             <Text color="fg.muted" fontSize="sm" lineHeight="1.6">
-              One ICP subaccount held by the Gamerholic canister for challenges,
-              tournaments and the arcade. Connect with the same identity you use
-              to play — there is no separate wallet to install.
+              One ICP wallet for challenges, tournaments and the arcade. Connect
+              with the same identity you use to play — there is no separate
+              wallet to install.
             </Text>
             <GhButton
               variant="primary"
@@ -218,10 +219,12 @@ export function WalletView() {
                   textTransform="uppercase"
                   color="brand.fg"
                 >
-                  Play subaccount · ICP
+                  Wallet · ICP
                 </Text>
-                <Text fontSize="xs" color="fg.muted">
-                  {profile?.username ?? shortAccount(principal)} · held by gh_backend
+                <Text fontSize="xs" color="fg.muted" truncate>
+                  {profile?.username?.trim()
+                    ? profile.username
+                    : shortAccount(principal)}
                 </Text>
               </Box>
             </HStack>
@@ -271,17 +274,48 @@ export function WalletView() {
           </Text>
 
           {depositAddress ? (
-            <Text
-              fontFamily="mono"
-              fontSize="2xs"
-              color="fg.subtle"
-              mb="phi4"
-              wordBreak="break-all"
+            <Flex
+              align="center"
+              gap="2"
+              mb="phi3"
+              pl="3"
+              pr="1.5"
+              py="1.5"
+              borderRadius="xl"
+              borderWidth="1px"
+              borderColor="whiteAlpha.250"
+              bg="blackAlpha.500"
+              minW="0"
             >
-              {shortAccount(depositAddress, 18, 14)}
-            </Text>
+              <Text
+                fontFamily="mono"
+                fontSize="2xs"
+                color="fg.subtle"
+                flex="1"
+                minW="0"
+                truncate
+                title={depositAddress}
+              >
+                {depositAddress}
+              </Text>
+              <GhButton
+                size="xs"
+                variant="soft"
+                flexShrink={0}
+                leftIcon={<Copy size={13} />}
+                onClick={() => copy(depositAddress, "Deposit account copied")}
+                aria-label="Copy address"
+              >
+                <Box as="span" display={{ base: "none", sm: "inline" }}>
+                  Copy address
+                </Box>
+                <Box as="span" display={{ base: "inline", sm: "none" }}>
+                  Copy
+                </Box>
+              </GhButton>
+            </Flex>
           ) : (
-            <Text fontSize="xs" color="fg.subtle" mb="phi4">
+            <Text fontSize="xs" color="fg.subtle" mb="phi3">
               Loading your deposit account…
             </Text>
           )}
@@ -294,8 +328,14 @@ export function WalletView() {
             </Box>
           ) : null}
 
-          <HStack gap="phi2" flexWrap="wrap">
+          <SimpleGrid columns={2} gap="2" w="full" maxW={{ md: "26rem" }}>
             <GhButton
+              w="full"
+              minW="0"
+              h="11"
+              px={{ base: "2", sm: "4" }}
+              fontSize={{ base: "xs", sm: "sm" }}
+              whiteSpace="nowrap"
               variant="primary"
               leftIcon={<QrCode size={16} />}
               onClick={() => setDepositOpen(true)}
@@ -304,22 +344,19 @@ export function WalletView() {
               Deposit ICP
             </GhButton>
             <GhButton
+              w="full"
+              minW="0"
+              h="11"
+              px={{ base: "2", sm: "4" }}
+              fontSize={{ base: "xs", sm: "sm" }}
+              whiteSpace="nowrap"
               variant="outline"
               leftIcon={<Send size={16} />}
               onClick={() => setTransferOpen((v) => !v)}
             >
               Send ICP
             </GhButton>
-            <GhButton
-              variant="soft"
-              size="sm"
-              leftIcon={<Copy size={14} />}
-              onClick={() => copy(depositAddress, "Deposit account copied")}
-              disabled={!depositAddress}
-            >
-              Copy address
-            </GhButton>
-          </HStack>
+          </SimpleGrid>
         </Box>
       </Box>
 
@@ -329,7 +366,7 @@ export function WalletView() {
             <HStack gap="2">
               <Send size={16} color="var(--gh-colors-brand-fg)" />
               <Text fontFamily="heading" fontWeight="extrabold" fontSize="sm">
-                Send ICP from play subaccount
+                Send ICP
               </Text>
             </HStack>
             <GhButton size="sm" variant="ghost" onClick={() => setTransferOpen(false)}>
@@ -388,7 +425,7 @@ export function WalletView() {
             textTransform="uppercase"
             color="fg.subtle"
           >
-            Recent account activity
+            Recent wallet activity
           </Text>
           <Text fontSize="2xs" color="fg.subtle">
             last {wallet?.activity.length ?? 0} on-chain events
@@ -443,15 +480,15 @@ export function WalletView() {
 
       <GhAlert tone="attr" title="Attribute tokens">
         Attribute token balances are not indexed in this wallet build yet. The
-        live balance above is the ICP play subaccount only; do not send attribute
-        tokens to this ICP account.
+        live balance above is your ICP wallet only. Do not send attribute
+        tokens to this ICP address.
       </GhAlert>
 
       <GhModal
         open={depositOpen}
         onOpenChange={setDepositOpen}
         title="Deposit ICP"
-        description="Send ICP to this account. The canister credits your play subaccount."
+        description="Send ICP to this address. It credits your Gamerholic wallet."
         tone="brand"
         size="md"
         footer={
@@ -497,7 +534,7 @@ export function WalletView() {
               textTransform="uppercase"
               mb="1"
             >
-              Gamerholic play subaccount
+              Deposit address
             </Text>
             <Text
               fontFamily="mono"
@@ -530,13 +567,13 @@ export function WalletView() {
               bg="blackAlpha.300"
             >
               <Text fontSize="2xs" color="fg.subtle">
-                ICRC-1 owner
+                Canister
               </Text>
               <Text fontFamily="mono" fontSize="2xs" wordBreak="break-all" mb="2">
                 {wallet.owner}
               </Text>
               <Text fontSize="2xs" color="fg.subtle">
-                Subaccount (hex)
+                Wallet key
               </Text>
               <Text fontFamily="mono" fontSize="2xs" wordBreak="break-all">
                 {Array.from(wallet.subaccount, (b) => b.toString(16).padStart(2, "0")).join("")}
@@ -547,8 +584,7 @@ export function WalletView() {
           <HStack gap="2" color="fg.muted" fontSize="xs" align="flex-start">
             <Shield size={14} style={{ flexShrink: 0, marginTop: 2 }} />
             <Text>
-              Send only ICP to this account. The address is derived from your
-              principal and the Gamerholic canister; it is not a personal wallet.
+              Send only ICP to this address. Deposits credit your Gamerholic wallet.
             </Text>
           </HStack>
         </VStack>

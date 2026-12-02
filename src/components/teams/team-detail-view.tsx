@@ -372,7 +372,7 @@ function RosterPanel({ team }: { team: Team }) {
         <Text as="span" color="prize.fg" fontWeight="bold">
           {totalSplit(team.members)}%
         </Text>
-        . Each member’s share of team prizes is paid to their play subaccount on
+        . Each member’s share of team prizes is paid to their wallet on
         finalize.
       </Text>
       <Grid

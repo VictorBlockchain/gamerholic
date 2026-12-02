@@ -304,7 +304,7 @@ export const SEED_PRODUCTS: ShopProduct[] = [
     id: "prod-tee-escrow",
     name: "Escrow Not Trust Tee",
     description: [
-      "On-chain culture shirt. “ESCROW > TRUST” with subtle subaccount hash aesthetic.",
+      "On-chain culture shirt. “ESCROW > TRUST” with a subtle hash aesthetic.",
       "",
       FABRIC.teeCore,
       "Fit: true unisex. Instant conversation starter with builders.",

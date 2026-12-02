@@ -83,12 +83,12 @@ async function callDebitBool(
       ok: res.data,
       err: res.data
         ? undefined
-        : "Debit failed — deposit ICP to your play subaccount",
+        : "Debit failed — deposit ICP to your wallet",
     };
   }
   const parsed = parseOkErr(
     res.data,
-    "Debit failed — deposit ICP to your play subaccount",
+    "Debit failed — deposit ICP to your wallet",
   );
   return { ok: parsed.ok, err: parsed.ok ? undefined : parsed.err };
 }
@@ -465,7 +465,7 @@ export const PAYOUT_POLICY = {
   headsUpPlatformBps: 1000,
   tournamentPlatformBps: 500,
   vaultBps: 100,
-  note: "Winner + platform + community vault; host (room/tournament) and moderator when present. User cuts credit play subaccounts on gh_backend. When platformXftId > 0, 50% of platform fees go to the Dexsta XFT bag.",
+  note: "Winner + platform + community vault; host (room/tournament) and moderator when present. User cuts credit wallets on Gamerholic. When platformXftId > 0, 50% of platform fees go to the Dexsta XFT bag.",
 } as const;
 
 /** Re-export for UI toasts */

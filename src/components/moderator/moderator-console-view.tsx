@@ -1975,7 +1975,7 @@ function FeesPanel({
     void runProcess({
       title: "Updating arcade submit fee",
       description: "Flat fee when creators ship a cabinet for testing.",
-      contextLine: `${icp} ICP → play sub debit`,
+      contextLine: `${icp} ICP → wallet debit`,
       tone: "prize",
       steps: [
         { key: "set", label: "setArcadeSubmitFeeE8s", detail: "Admin only" },

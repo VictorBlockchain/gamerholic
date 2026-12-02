@@ -552,7 +552,7 @@ export function ArcadePlayView({ gameId }: Props) {
         r.claimedGamer > 0 ? `${r.claimedGamer} GAMER` : "",
       ].filter(Boolean);
       ghToast({
-        title: "Claimed to play subaccount",
+        title: "Claimed to wallet",
         description: parts.join(" · ") || "Done",
         type: "success",
       });
@@ -738,7 +738,7 @@ export function ArcadePlayView({ gameId }: Props) {
               identity,
             );
             if (!debited.ok) {
-              const err = debited.err || "Debit from play subaccount failed";
+              const err = debited.err || "Debit from wallet failed";
               if (/insufficient|low balance|need.*ICP/i.test(err)) {
                 toastLowBalance({
                   action: "insert coins",
@@ -1569,7 +1569,7 @@ export function ArcadePlayView({ gameId }: Props) {
                 textTransform="uppercase"
                 color="fg.subtle"
               >
-                Play subaccount
+                Wallet
               </Text>
               <HStack gap="2" mt="0.5">
                 <GhBadge tone="brand">{balances.icp.toFixed(4)} ICP</GhBadge>
@@ -2152,7 +2152,7 @@ export function ArcadePlayView({ gameId }: Props) {
             </HStack>
             <Text fontSize="xs" color="fg.muted" lineHeight="1.5" mb="phi2">
               Prize wins and creator fees stay in this cabinet&apos;s escrow until
-              you claim them to your play subaccount. New high-score refunds return
+              you claim them to your wallet. New high-score refunds return
               immediately.
             </Text>
             {myEarnings &&
@@ -2197,7 +2197,7 @@ export function ArcadePlayView({ gameId }: Props) {
                 (myEarnings.pendingIcp <= 0 && myEarnings.pendingGamer <= 0)
               }
             >
-              {claimBusy ? "Claiming…" : "Claim to play subaccount"}
+              {claimBusy ? "Claiming…" : "Claim to wallet"}
             </GhButton>
             {ledger.length > 0 ? (
               <VStack align="stretch" gap="1" mt="phi3">

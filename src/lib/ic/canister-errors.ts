@@ -60,7 +60,7 @@ function parseAgentMessage(msg: string): string {
     return "Identity / network mismatch — reconnect wallet (local vs mainnet)";
   }
   if (/InsufficientFunds|insufficient/i.test(m)) {
-    return "Insufficient ICP in play subaccount (need amount + ledger fee)";
+    return "Insufficient ICP in your wallet (need amount + ledger fee)";
   }
   if (/canister trap|trapped/i.test(m)) {
     return "Canister trapped during call — often a ledger candid mismatch; redeploy backend";

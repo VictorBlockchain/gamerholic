@@ -214,7 +214,7 @@ export async function joinTournament(
     );
     if (!funded) {
       throw new Error(
-        "ICP debit failed — deposit entry fee to your play subaccount first",
+        "ICP debit failed — deposit entry fee to your wallet first",
       );
     }
   }

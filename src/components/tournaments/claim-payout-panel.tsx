@@ -369,7 +369,7 @@ export function ClaimPayoutPanel({
               </Text>
               <Text fontSize="xs" color="fg.muted" mt="1">
                 Example: captain 40%, fragger 35%, support 25% → each receives
-                that share of the team prize pool into their play subaccount.
+                that share of the team prize pool into their wallet.
               </Text>
             </VStack>
           ) : (

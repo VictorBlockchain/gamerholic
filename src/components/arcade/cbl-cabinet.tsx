@@ -878,7 +878,7 @@ export default function CblCabinet() {
       );
       setNotice(
         onChain.ok
-          ? `Claimed ${icp(local.claimedIcp)} ICP to your play subaccount.`
+          ? `Claimed ${icp(local.claimedIcp)} ICP to your wallet.`
           : `Claim recorded locally. Chain claim failed: ${onChain.error || "retry later"}`,
       );
     }
@@ -1408,7 +1408,7 @@ function SettlementCard({
         <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5 }}>
           {settlement.kind === "new_high_score_refund" ? (
             <p style={{ margin: 0, color: VOLT }}>
-              New high score — your {icp(settlement.refundAmount)} ICP insert is refunded to your play subaccount.
+              New high score — your {icp(settlement.refundAmount)} ICP insert is refunded to your wallet.
             </p>
           ) : settlement.kind === "no_recipients" ? (
             <p style={{ margin: 0, color: GOLD }}>
@@ -1668,7 +1668,7 @@ function PayoutRules({
         Ties count: a player who matched your score did not lose to you, so they share too. Beat
         everyone outright and your insert is returned in full (new high score refund). An empty
         board holds the prize share in the cabinet pot. Winnings accrue in the cabinet escrow
-        until you claim them to your play subaccount.
+        until you claim them to your wallet.
       </p>
       <p>
         Only completed server-run CPU games qualify. Practice, abandoned runs, forfeits and any

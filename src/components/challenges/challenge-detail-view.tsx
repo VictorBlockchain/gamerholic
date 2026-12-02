@@ -522,7 +522,7 @@ export function ChallengeDetailView({ challengeId }: { challengeId: string }) {
         {
           key: "validate",
           label: "Checking profile & balance",
-          detail: "Play subaccount stake + ledger fee",
+          detail: "Wallet stake + ledger fee",
         },
         {
           key: "join",
@@ -2726,7 +2726,7 @@ function EscrowGrowPotSection({
             <Text fontSize="sm" color="fg.muted" lineHeight="1.55" mb="phi3">
               {tournamentMatch
                 ? "Bracket match · heads-up wager is 0. Tips still grow this match pot and pay with the winner on finalize."
-                : "Anyone can tip ICP into this match subaccount. Tips stack on top of player wagers and pay out with the winner on finalize."}
+                : "Anyone can tip ICP into this match escrow. Tips stack on top of player wagers and pay out with the winner on finalize."}
             </Text>
 
             <SimpleGrid columns={{ base: 3, sm: 3 }} gap="phi2" mb="phi3">
@@ -2753,7 +2753,7 @@ function EscrowGrowPotSection({
                 textTransform="uppercase"
                 mb="1"
               >
-                Escrow subaccount address
+                Escrow address
               </Text>
               <Text
                 fontFamily="mono"
@@ -2862,7 +2862,7 @@ function MutualCancelPanel({
   if (c.status === "cancelled") {
     return (
       <GhAlert tone="success" title="Match cancelled">
-        Mutual cancel confirmed. Stakes return to each player’s play subaccount.
+        Mutual cancel confirmed. Stakes return to each player’s wallet.
       </GhAlert>
     );
   }
@@ -3432,7 +3432,7 @@ function RulesExplainer() {
   const items = [
     {
       title: "Escrow & grow the pot",
-      body: "Player stakes lock into a challenge-specific ICP subaccount. Anyone can tip the same address; tips enlarge the winner pot and are non-refundable.",
+      body: "Player stakes lock into a challenge-specific ICP escrow. Anyone can tip the same address; tips enlarge the winner pot and are non-refundable.",
     },
     {
       title: "Score reports",
@@ -3611,7 +3611,7 @@ function AcceptPanel({
             </GhField>
             {c.entryFeeIcp > 0 ? (
               <GhCheckbox
-                label={`I deposit ${formatIcp(c.entryFeeIcp)} + ledger fee from my play subaccount to escrow`}
+                label={`I deposit ${formatIcp(c.entryFeeIcp)} + ledger fee from my wallet to escrow`}
                 defaultChecked
               />
             ) : (

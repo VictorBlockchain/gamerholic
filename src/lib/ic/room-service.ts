@@ -614,7 +614,7 @@ export async function joinRoomGameOnChain(
     );
     if (!funded) {
       throw new Error(
-        "ICP debit failed — deposit buy-in to your play subaccount first",
+        "ICP debit failed — deposit buy-in to your wallet first",
       );
     }
   }

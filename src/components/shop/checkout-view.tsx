@@ -164,7 +164,7 @@ export function CheckoutView() {
       ghToast({
         title: "Connect required",
         description:
-          "Sign in with Internet Identity — merch is paid from your play subaccount.",
+          "Sign in with Internet Identity — merch is paid from your wallet.",
         type: "error",
       });
       return;
@@ -172,7 +172,7 @@ export function CheckoutView() {
     if (!isCanisterConfigured()) {
       ghToast({
         title: "Canister not configured",
-        description: "Cannot debit play subaccount offline.",
+        description: "Cannot debit your wallet offline.",
         type: "error",
       });
       return;
@@ -201,7 +201,7 @@ export function CheckoutView() {
       }
       if (bal < need) {
         ghToast({
-          title: "Insufficient play subaccount ICP",
+          title: "Insufficient wallet ICP",
           description: `Need ~${formatIcp(need)} (order + fee). You have ${formatIcp(bal)}. Deposit via Wallet.`,
           type: "error",
         });
@@ -260,7 +260,7 @@ export function CheckoutView() {
           title: "Payment failed",
           description:
             debit.err ||
-            "Could not debit play subaccount. Order saved as pending — fund wallet and contact support.",
+            "Could not debit your wallet. Order saved as pending — fund your wallet and contact support.",
           type: "error",
         });
         // Keep cart so user can retry after funding
@@ -270,12 +270,12 @@ export function CheckoutView() {
       patchOrder(order.id, {
         status: "paid",
         paidFromPlaySub: true,
-        paymentNote: `Debited ${formatIcp(icpTotal)} from play sub → platform`,
+        paymentNote: `Debited ${formatIcp(icpTotal)} from wallet → platform`,
       });
       clearCart();
       setPlayBal(await getUserPlayIcpBalance(principal, identity));
       ghToast({
-        title: "Paid from play subaccount",
+        title: "Paid from wallet",
         description: `${order.id} · ${formatUsd(order.totalUsd)} · ${formatIcp(icpTotal)} · free USA shipping`,
         type: "success",
       });
@@ -389,10 +389,10 @@ export function CheckoutView() {
         </Box>
       </Box>
 
-      <GhAlert tone="brand" title="Pay from play subaccount">
+      <GhAlert tone="brand" title="Pay from your wallet">
         <Text color="white" fontSize="sm">
           Checkout debits ≈ ICP (USD × CoinGecko rate) from your Gamerholic{" "}
-          <strong>play subaccount</strong> to the platform wallet, plus a
+          <strong>wallet</strong> to the platform, plus a
           0.0001 ICP ledger fee. Connect Internet Identity and deposit ICP via
           Wallet first. Shipping remains free in the USA (up to 14 business
           days after payment).
@@ -660,7 +660,7 @@ export function CheckoutView() {
             </HStack>
             {usdPerIcp != null ? (
               <Text fontSize="2xs" color="whiteAlpha.500" mb="phi3">
-                Rate @ {formatUsd(usdPerIcp)} / ICP · debited from play sub
+                Rate @ {formatUsd(usdPerIcp)} / ICP · debited from wallet
               </Text>
             ) : null}
             <HStack
@@ -684,7 +684,7 @@ export function CheckoutView() {
             </HStack>
             {!isLoggedIn ? (
               <Text fontSize="xs" color="whiteAlpha.700" mb="phi3">
-                Connect Internet Identity to pay from your play subaccount.
+                Connect Internet Identity to pay from your wallet.
               </Text>
             ) : null}
             <GhButton
@@ -697,7 +697,7 @@ export function CheckoutView() {
               {busy
                 ? "Paying…"
                 : isLoggedIn
-                  ? "Pay with play subaccount"
+                  ? "Pay with wallet"
                   : "Connect & pay"}
             </GhButton>
           </GhSurface>

@@ -223,7 +223,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
     if (!isLoggedIn || !principal) {
       ghToast({
         title: "Connect to submit",
-        description: "Sign in so we can debit the submit fee from your play subaccount.",
+        description: "Sign in so we can debit the submit fee from your wallet.",
         type: "error",
       });
       void login?.();
@@ -233,7 +233,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
       ghToast({
         title: "Canister required",
         description:
-          "Submit fee is on-chain — gh_backend must be configured to debit your play subaccount.",
+          "Submit fee is on-chain — Gamerholic must be configured to debit your wallet.",
         type: "error",
       });
       return;
@@ -256,7 +256,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
       const afford = await checkPlayIcpAfford(principal, needIcp, identity);
       if (afford.insufficient && afford.balance != null) {
         ghToast({
-          title: "Insufficient play-sub ICP",
+          title: "Insufficient wallet ICP",
           description: lowBalanceMessage({
             action: "submit this arcade game for testing",
             need: needIcp,
@@ -275,7 +275,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
       title: "Publishing arcade cabinet",
       description:
         feeIcp > 0
-          ? `Debit ${formatIcpShort(feeIcp)} ICP submit fee from play sub, then save to Supabase.`
+          ? `Debit ${formatIcpShort(feeIcp)} ICP submit fee from your wallet, then save to Supabase.`
           : "Saving title, cover, CSS, and game code to Supabase.",
       contextLine: t,
       tone: "attr",
@@ -293,7 +293,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
               : "Submit fee waived",
           detail:
             feeIcp > 0
-              ? "play sub → platform · admin-set"
+              ? "wallet → platform · admin-set"
               : "arcadeSubmitFeeE8s = 0",
         },
         {
@@ -358,7 +358,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
           title: "Saved to Supabase",
           description:
             feeIcp > 0
-              ? `Cabinet stored · ${formatIcpShort(feeIcp)} ICP submit fee debited from play sub.`
+              ? `Cabinet stored · ${formatIcpShort(feeIcp)} ICP submit fee debited from your wallet.`
               : "Title, cover, CSS, and gameCode stored in gh_arcade_games.",
           type: "success",
         });
@@ -485,7 +485,7 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
                 <strong style={{ color: "#a3ff3d" }}>
                   {formatIcpShort(submitFeeIcp)} ICP
                 </strong>{" "}
-                (debited from your play subaccount when you ship for testing).
+                (debited from your wallet when you ship for testing).
               </>
             ) : submitFeeIcp === 0 ? (
               <> Submit fee is currently <strong>free</strong> (admin).</>
@@ -548,12 +548,12 @@ export function AddGamePanel({ open, onClose, onSaved }: Props) {
             </Text>
           ) : feeIcp <= 0 ? (
             <Text fontSize="sm" opacity={0.9}>
-              Free right now (admin set fee to 0). No play-sub debit on submit.
+              Free right now (admin set fee to 0). No wallet debit on submit.
             </Text>
           ) : (
             <Text fontSize="sm" opacity={0.95}>
               <strong>{formatIcpShort(feeIcp)} ICP</strong> is debited from your
-              Gamerholic play subaccount when you submit (plus 0.0001 ICP ledger
+              Gamerholic wallet when you submit (plus 0.0001 ICP ledger
               fee · need ~{formatIcpShort(needIcp)} ICP total). Set by admin.
               One charge per cabinet id; edits while testing are free.
             </Text>

@@ -71,6 +71,8 @@ tmp/
 temp/
 *.tmp
 local-*
+# The broad rule above also matches this source module.
+!src/lib/ic/local-identity.ts
 .claude/
 .z-ai-config
 prompt

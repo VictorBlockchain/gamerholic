@@ -349,7 +349,7 @@ export async function createChallenge(
       );
       if (!funded) {
         throw new Error(
-          "Challenge created but ICP stake debit failed — deposit to play subaccount, then re-fund or cancel",
+          "Challenge created but ICP stake debit failed — deposit to your wallet, then re-fund or cancel",
         );
       }
     } catch (e) {
@@ -359,7 +359,7 @@ export async function createChallenge(
       throw new Error(
         formatCanisterError(
           e,
-          "Challenge created but ICP stake debit failed — deposit to play subaccount, then re-fund or cancel",
+          "Challenge created but ICP stake debit failed — deposit to your wallet, then re-fund or cancel",
         ),
       );
     }
@@ -421,7 +421,7 @@ export async function joinChallenge(
       );
       if (!funded) {
         throw new Error(
-          "ICP debit failed — deposit stake to your play subaccount (wallet) first",
+          "ICP debit failed — deposit stake to your wallet first",
         );
       }
     } catch (e) {
@@ -432,7 +432,7 @@ export async function joinChallenge(
       throw new Error(
         formatCanisterError(
           e,
-          "ICP debit failed — deposit stake to your play subaccount (wallet) first",
+          "ICP debit failed — deposit stake to your wallet first",
         ),
       );
     }
