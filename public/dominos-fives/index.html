@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#120e1a">
+  <title>Domino’s Fives · Gamerholic Arcade</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="game.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wordmark"><span class="mark" aria-hidden="true">⁙</span> Domino’s <strong>Fives</strong></div>
+    <div class="tools">
+      <button id="sound" aria-pressed="false">Sound off</button>
+      <button id="motion" aria-pressed="false">Reduce motion</button>
+      <button id="rules">Rules</button>
+    </div>
+    <button id="profile-button" class="profile-chip" aria-haspopup="dialog"></button>
+  </header>
+  <main>
+    <section id="lobby" class="lobby">
+      <div class="hero">
+        <div class="hero-tiles" aria-hidden="true"></div>
+        <p class="eyebrow">Gamerholic Arcade</p>
+        <h1>Domino’s<br><em>Fives.</em></h1>
+        <p>Match the ends. Make a five.</p>
+      </div>
+      <div class="setup">
+        <div id="options">
+          <h2>Play a match</h2>
+          <label for="goal">Score goal</label>
+          <input id="goal" type="number" min="5" step="5" value="100" required>
+          <p class="hint">Choose a positive multiple of five.</p>
+          <button class="primary" id="practice">Play CPU practice <span aria-hidden="true">→</span></button>
+          <div class="invite">
+            <label for="capacity">Invite table seats</label>
+            <select id="capacity"><option>2</option><option>3</option><option>4</option></select>
+            <button id="create">Create table</button>
+          </div>
+          <form id="join">
+            <label for="code">Invite code</label>
+            <input id="code" maxlength="10" required autocomplete="off" autocapitalize="characters" placeholder="Enter code">
+            <button>Join</button>
+          </form>
+          <button id="resume" hidden>Reconnect to table</button>
+        </div>
+        <div id="waiting" hidden>
+          <h2>Invite table</h2>
+          <p id="waiting-info"></p>
+          <p class="invite-code" id="invite-code"></p>
+          <button id="copy">Copy invite link</button>
+          <button id="start" class="primary">Deal first round</button>
+          <button id="leave">Back to setup</button>
+        </div>
+        <p id="lobby-status" class="status" role="status"></p>
+      </div>
+    </section>
+
+    <section id="match" class="match" hidden aria-label="Domino table">
+      <div class="match-meta">
+        <span id="round"></span>
+        <strong id="turn"></strong>
+        <span id="opponent-clock" class="turn-clock" role="timer" hidden></span>
+        <span id="yard"></span>
+      </div>
+      <div class="message-dock" aria-label="Table messages">
+        <div class="message-copy">
+          <div id="announcement" class="announcement" hidden></div>
+          <p id="status" class="status match-status" role="status"></p>
+        </div>
+        <span id="spinner-info" class="spinner-info" hidden></span>
+      </div>
+      <div class="table">
+        <div id="scores" class="scores" aria-label="Opponents"></div>
+        <div id="board" class="board" tabindex="0" aria-label="Domino tabletop">
+          <div id="felt-logo" class="felt-logo" aria-hidden="true"><span>⁙</span><strong>FIVES</strong></div>
+          <div id="scene" class="scene" aria-label="Played dominoes"></div>
+          <div id="ends" class="ends" aria-label="Play destinations"></div>
+        </div>
+        <div id="burst" class="burst" aria-hidden="true"></div>
+      </div>
+      <div class="tray">
+        <div class="tray-top">
+          <div id="your-seat" aria-label="Your seat"></div>
+          <span id="clock" class="turn-clock" role="timer" hidden></span>
+          <div class="actions">
+            <button id="draw" class="action-draw" hidden><span aria-hidden="true">＋</span> Draw Tile</button>
+            <button id="pass" hidden><span aria-hidden="true">»</span> Pass Turn</button>
+            <button id="rematch" class="primary" hidden>Rematch</button>
+            <button id="back" class="action-setup"><span aria-hidden="true">⚙</span> Setup</button>
+          </div>
+        </div>
+        <div id="hand" class="hand" aria-label="Tiles in your hand"></div>
+      </div>
+    </section>
+  </main>
+  <dialog id="profile-dialog" aria-labelledby="player-name">
+    <div class="record-heading" id="record-heading"></div>
+    <p class="record-label">Gamerholic Arena Record</p>
+    <p id="record-status" role="status"></p>
+    <dl class="record-grid" id="record-grid" hidden></dl>
+    <form method="dialog"><button autofocus>Close</button></form>
+  </dialog>
+  <dialog id="rules-dialog">
+    <h2>How to play All Fives</h2>
+    <ul>
+      <li>Select a domino and choose a matching open tail or an unlocked end on the first double. Any tile can open a round. Use Tab and Enter or Space to play by keyboard.</li>
+      <li>Exposed ends score their full total when it’s a positive multiple of five. A terminal double counts twice.</li>
+      <li>The first double is the spinner. North and South open once both main sides are joined. The spinner then stops counting toward the total.</li>
+      <li>Draw only when you can’t play. Keep drawing until you can play or the boneyard is empty. Pass if you still have no move.</li>
+      <li>Start with nine tiles for two players, seven for three, or five for four. All seats play individually.</li>
+      <li>Go out or hold the fewest pips in a blocked round to win the other hands’ pips, rounded to the nearest five. A tie in a blocked round awards zero.</li>
+      <li>The next round deals after five seconds. The winner leads, or a random seat leads after a tie. Reach or exceed the agreed score goal to win.</li>
+      <li>You have 15 seconds per turn. If the clock expires, the table makes a legal play, drawing first if needed. It passes only when you cannot play or draw.</li>
+    </ul>
+    <form method="dialog"><button autofocus>Close rules</button></form>
+  </dialog>
+</body>
+</html>

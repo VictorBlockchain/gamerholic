@@ -9,7 +9,7 @@
     "build:ic": "bash scripts/build-ic-static.sh",
     "start": "next start --port 3020",
     "lint": "next lint",
-    "deploy:ic:assets": "npm run build:ic && dfx deploy gh_assets --network ic",
+    "deploy:ic:assets": "npm run build:ic && dfx canister install gh_assets --network ic --mode upgrade --no-asset-upgrade",
     "deploy:ic": "npm run build:ic && dfx deploy --network ic",
     "test:e2e:poker": "node scripts/e2e-poker.mjs"
   },

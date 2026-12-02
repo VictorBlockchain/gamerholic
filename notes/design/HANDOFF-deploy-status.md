@@ -4,8 +4,58 @@
 changed but **not yet deployed** (separate repo/ops). The CBL competitive integration
 (arcade/Heads Up/Tournys/XFT players) is code-complete but **not deployed** — see §0.
 **Branch:** `fix/canister-payout-hardening` (gamerholic repo)
-**Docs index:** `audit-payouts-progression-betable-sync.md` · `fix-tranche{1..5}-*.md` ·
+**Mainnet deploy:** [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md) — canonical procedure (build `out/`, upload `gh_assets`, backend upgrade only when needed). Supersedes `dfx deploy gh_assets` and `npm run deploy:ic`.
+**Docs index:** [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md) · [`URGENT-wallet-account-id-fix.md`](./URGENT-wallet-account-id-fix.md) · `audit-payouts-progression-betable-sync.md` · `fix-tranche{1..5}-*.md` ·
 `runbook-deploy-smoke.md` (all under `notes/design/`)
+
+---
+
+## URGENT (pending) — Wallet account ID fix
+
+**Status:** backend fix live (`0x263ec2c5…`); wallet UI with the real Account ID deployed 2026-12-01 (§0b). Still pending: a signed-in mainnet check of the shown Account ID.
+**Note:** [`URGENT-wallet-account-id-fix.md`](./URGENT-wallet-account-id-fix.md) (also listed in `notes/README.md`).
+
+Motoko `principalToAccountIdentifier` (`canisters/backend/main.mo:6576–6588`) does **not** produce a real ICP Account Identifier (missing CRC32 + SHA-224 of `\x0aaccount-id` || owner || 32-byte sub). The wallet UI (`src/lib/wallet.ts`, `wallet-view.tsx`) still uses demo data. Deposits sent to a wrong account ID can be lost or unreachable — real-ICP safety issue. Correct reference: betable `src/lib/icp.ts` (`icpAccountIdentifierHex`). Standing rules still apply: no mainnet deploy, PR only against `fix/canister-payout-hardening`, never push to the user's branch.
+
+## 0b. Wallet UI asset deploy — deployed 2026-12-01 (6:30 PM ET)
+
+**Deployed:** `gh_assets` `u5jll-6qaaa-aaaab-qc2ja-cai` asset contents only (static export of the
+working tree at HEAD `56b07da` + the uncommitted arcade/Domino's Fives changes). Built on a Linux
+box (Next 15.5.22, ~31 s), copied to `out/`, uploaded with
+`dfx canister install gh_assets --network ic --mode upgrade --no-asset-upgrade`. Repeat this kind of deploy with [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md).
+
+| Canister | Module hash before | After |
+| --- | --- | --- |
+| `gh_backend` `u2in7-tiaaa-aaaab-qc2jq-cai` | `0x263ec2c5130b283107843a13f2bcc82f0679b04799f876bba85e5c08c5fb3179` | unchanged (not redeployed) |
+| `gh_media` `ubnr2-jqaaa-aaaab-qc2la-cai` | `0x55562bf300359f1293a72a4ba12b7abcea0ce52ffc3f8bd6f22cef92414b9328` | unchanged (not redeployed) |
+| `gh_assets` `u5jll-6qaaa-aaaab-qc2ja-cai` | `0xf1036e852d2d27418d7b667a9783a38ba84271f5d9730380f1f20b1494d1da82` | same wasm; assets replaced |
+
+**Root cause of the "stall":**
+1. The Mac is overloaded (load average ~100–150 on 8 GB, ~60 MB free; TikTok LIVE Studio,
+   Avast real-time scanning, DeepSeek Harness). `next build` sits at "Creating an optimized
+   production build" for many minutes; it is extremely slow, not a code problem. The same tree
+   builds in ~31 s on Linux.
+2. Hidden second bug: `dfx deploy gh_assets` re-runs `npm run build` for the asset canister. That
+   rebuild uses `.env.local` (`lqy7q-…` backend, `http://127.0.0.1:4943`) and overwrites the
+   `out/` that `build:ic` just produced. A first deploy attempt this way briefly served a
+   local-pointing build (about 6:25–6:30 PM ET); it was replaced within minutes.
+
+**Fix:** `deploy:ic:assets` now runs `build:ic` and then `dfx canister install … --mode upgrade
+--no-asset-upgrade` (no dfx rebuild). The runbook was updated to match. `deploy:ic`
+(`dfx deploy --network ic`) has the same rebuild problem and would also try to create
+`mockledger` on mainnet; do not use it.
+
+**Verified live (gamerholic.fun and the icp0.io URL):**
+- [x] 200 on `/`, `/wallet/`, `/arcade/`, `/arcade/puzzle-poker/` (+ `onchain/`, `tournament/`),
+  `/arcade/dominos-fives/`, `/arcade/cbl/`, `/shop/`, `/tournaments/`, `/teams/`, `/dashboard/`,
+  and `/.well-known/ii-alternative-origins`.
+- [x] `/wallet/` serves the new UI (`Connect wallet`, chunk calls `getMyDepositAccount`); the
+  demo address `rdmx6-…-suba-…` is gone.
+- [x] 33 live JS chunks were checked: none contain the local canister ID; the backend ID is
+  `u2in7-…`.
+- [x] `getIcpLedgerPrincipal` → `ryjl3-tyaaa-aaaaa-aaaba-cai` (real ledger).
+- [ ] A signed-in II check of the deposit Account ID on mainnet against `dfx ledger account-id`
+  is still to do (read-only; no funds sent).
 
 ---
 
@@ -158,3 +208,5 @@ The original deploy checklist (kept for reference): See [`cbl-competitive-handof
 - Rooms still share one escrow subaccount per room (booked-pot cap protects tables).
 - Legacy engines (`computeSettlement` rake split 60/25/15) remain for bookkeeping only;
   money moves through the native `distribute*` paths.
+- **URGENT / pending:** `principalToAccountIdentifier` is still not a real Account ID, and
+  the wallet UI is demo-only. See [`URGENT-wallet-account-id-fix.md`](./URGENT-wallet-account-id-fix.md).

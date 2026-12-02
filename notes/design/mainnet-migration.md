@@ -16,6 +16,8 @@ From `gamerholic/canister_ids.json`:
 
 **Do not create new mainnet canisters.** Upgrade/redeploy WASM to these IDs.
 
+**How to deploy now:** [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md). Do not use `dfx deploy gh_assets` or `npm run deploy:ic`.
+
 ## Frontend env (production)
 
 ```bash

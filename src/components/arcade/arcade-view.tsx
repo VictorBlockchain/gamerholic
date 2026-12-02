@@ -188,6 +188,15 @@ export function ArcadeView() {
         </Link>
       </GhSurface>
       <GhSurface>
+        <Link id="dominos-fives" href="/arcade/dominos-fives/" style={{ display: "block", padding: "1.25rem" }}>
+          <HStack gap="2" mb="1" flexWrap="wrap">
+            <Heading size="lg">Domino’s Fives</Heading>
+            <GhBadge tone="brand">Free play</GhBadge>
+          </HStack>
+          <Text>Play All Fives against the CPU or start an invite table for up to four players.</Text>
+        </Link>
+      </GhSurface>
+      <GhSurface>
         <Link id="puzzle-poker" href="/arcade/puzzle-poker/" style={{ display: "block", padding: "1.25rem" }}>
           <HStack gap="2" mb="1" flexWrap="wrap">
             <Heading size="lg">Puzzle Hold’em</Heading>

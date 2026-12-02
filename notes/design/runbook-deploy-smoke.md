@@ -6,6 +6,11 @@ the betable `market_factory` / `market_resolution` / frontend changes (betable r
 `fix-tranche{1..5}-*.md`.
 **Do this first in a staging environment, then repeat on mainnet.**
 
+**How to deploy gamerholic to mainnet:** follow [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md).
+That guide supersedes any older `dfx deploy gh_assets` or `npm run deploy:ic` step in this
+runbook. Those commands rebuild `out/` from `.env.local` and can ship a site pointed at the
+local replica. `npm run deploy:ic` would also try to create `mockledger` on mainnet.
+
 ---
 
 ## 0. Preconditions
@@ -29,6 +34,11 @@ the betable `market_factory` / `market_resolution` / frontend changes (betable r
 
 ## 1. gamerholic canister deploy
 
+**Superseded for assets, and for the detailed backend procedure:** use
+[`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md). Do not run bare `dfx deploy --network ic`.
+Upgrade `gh_backend` only when Motoko changed, after a stable-variable compatibility check,
+and never with `--mode reinstall`.
+
 ```bash
 cd <gamerholic>
 export CI=1 TERM=xterm-256color DFX_WARNING=-mainnet_plaintext_identity
@@ -51,8 +61,13 @@ NEXT_PUBLIC_BETABLE_ESPORTS_CATEGORY=Esports
 GAMERHOLIC_API_SECRET=<same as betable GAMERHOLIC_API_SECRET>   # server-side only, never NEXT_PUBLIC_
 ```
 
+Asset upload is documented in [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md) (Path A: Linux
+build + copy `out/`; Path B: `npm run build:ic` on an unloaded Mac). The install command is:
+
 ```bash
-npm run build:ic && dfx deploy gh_assets --network ic --identity mainnet --yes
+# After a verified IC out/ (no lqy7q in the JS). Do not use `dfx deploy gh_assets`.
+dfx canister install gh_assets --network ic --identity mainnet --mode upgrade --no-asset-upgrade --yes
+# or, when building on the Mac: npm run deploy:ic:assets
 ```
 
 Note: `markBetableSettled(...true)` now requires the linked betable market to be
@@ -194,10 +209,15 @@ dfx canister call gh_backend listAdmins                       # deploy identity 
 2. gamerholic `gh_backend` (T1–T5) — after factory is live so `esports_market_resolved`
    responds.
 3. Betable host redeploy with `ICP_SERVER_PRIVATE_KEY_HEX` + secret; register operator.
-4. gamerholic `gh_assets` with the betable env vars baked.
+4. gamerholic `gh_assets` with the betable env vars baked, using
+   [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md) (not `dfx deploy gh_assets`).
 5. Re-run 4a/4b/4c against mainnet with a tiny pot (e.g. 0.01 ICP) before real volume.
+   Paid-table checks need an explicit ask; they are not part of a routine asset deploy.
 
 ## 6. Rollback notes
+
+Asset rollback (re-upload the previous `out/`) is in [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md).
+Never `--mode reinstall`.
 
 - gh_backend upgrade is state-preserving (T5) but a code revert still resets nothing that
   matters for safety (guards are auto-stable). If a payout gate misbehaves, revert code and
@@ -218,6 +238,10 @@ dfx canister call gh_backend listAdmins                       # deploy identity 
 - Verified live: `refundCancelledChallenge`, `distributeTournamentTeamNativeICP`,
   `getIcpLedgerPrincipal` → ryjl3, `getBetableMarketFactory` → n5nod.
 
-**Still to deploy:** `gh_assets` FE rebuild (§1 env vars), betable `market_factory` +
-`market_resolution` + host identity (§2–§3), then §4–§5 mainnet smoke tests.
+**gh_assets (2026-12-01):** wallet UI + current frontend uploaded. Procedure and
+verification: [`DEPLOY-mainnet.md`](./DEPLOY-mainnet.md) and HANDOFF §0b. The line above
+that said "`gh_assets` FE rebuild" still to deploy is **superseded**.
+
+**Still to deploy:** betable `market_factory` + `market_resolution` + host identity
+(§2–§3), then §4–§5 mainnet smoke tests (explicit ask; real ICP).
 See `notes/design/HANDOFF-deploy-status.md` for the full handoff.

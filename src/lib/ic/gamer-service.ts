@@ -299,7 +299,7 @@ export async function loadArenaStats(
   address: string,
   identity?: Identity | null,
 ): Promise<ArenaStats> {
-  const empty: ArenaStats = {
+  return (await loadArenaRecord(address, identity)) ?? {
     subaccountIcp: 0,
     headsUp: { wins: 0, losses: 0 },
     tournament: { wins: 0, losses: 0 },
@@ -307,10 +307,16 @@ export async function loadArenaStats(
     lossStreak: 0,
     bestWinStreak: 0,
   };
-  if (!isCanisterConfigured() || !address) return empty;
+}
+
+export async function loadArenaRecord(
+  address: string,
+  identity?: Identity | null,
+): Promise<(ArenaStats & { totalWinningsIcp: number }) | null> {
+  if (!isCanisterConfigured() || !address) return null;
   try {
     const actor = await createBackendActor(identity);
-    if (!actor) return empty;
+    if (!actor) return null;
     const a = actor as any;
     const [statsOpt, earnOpt] = await Promise.all([
       a.getGamerStats(address) as Promise<
@@ -339,12 +345,14 @@ export async function loadArenaStats(
     ]);
     const s = unwrapOpt(statsOpt);
     const e = unwrapOpt(earnOpt);
+    if (!s && !e) return null;
     const wins = Number(s?.wins ?? 0);
     const losses = Number(s?.losses ?? 0);
     const tW = Number(e?.tournamentWins ?? 0);
     const tL = Number(e?.tournamentLosses ?? 0);
     return {
       subaccountIcp: 0, // filled by wallet/ledger when available
+      totalWinningsIcp: e8sToIcp((e?.totalHeadsUpEarnings ?? BigInt(0)) + (e?.totalTournamentEarnings ?? BigInt(0))),
       headsUp: {
         wins: Math.max(0, wins - tW),
         losses: Math.max(0, losses - tL),
@@ -355,7 +363,7 @@ export async function loadArenaStats(
       bestWinStreak: Number(s?.longestWinStreak ?? 0),
     };
   } catch {
-    return empty;
+    return null;
   }
 }
 

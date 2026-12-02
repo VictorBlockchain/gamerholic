@@ -1,0 +1,51 @@
+.cabinet {
+  margin: 1rem auto 2rem;
+  max-width: 1260px;
+  width: 100%;
+}
+
+.nav {
+  display: flex;
+  justify-content: space-between;
+  padding: .65rem .85rem;
+  font-weight: 700;
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  height: clamp(700px, 85vh, 950px);
+  border: 1px solid #543b5d;
+  border-radius: 14px;
+  background: #120e1a;
+}
+
+.live .frame {
+  height: clamp(560px, calc(100dvh - 195px), 900px);
+}
+
+@media (hover: none) and (pointer: coarse), (max-width: 700px) {
+  .frame {
+    height: 880px;
+  }
+
+  .live {
+    position: fixed;
+    inset: 0;
+    z-index: 1600;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+  }
+
+  .live .nav {
+    display: none;
+  }
+
+  .live .frame {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+}

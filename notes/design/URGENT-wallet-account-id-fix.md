@@ -186,3 +186,12 @@ or filesystem/Spotlight slowness (Next reported a slow-filesystem warning).
 Recommended recovery: reboot / free memory, `rm -rf .next out`, `npm ci`, then
 build on CI or a Linux machine. The backend deploy is live; the asset deploy
 must wait for a working build host.
+
+---
+
+## 7. Asset deploy landed (2026-12-01, 6:30 PM ET)
+
+The wallet UI is now live on `gh_assets` (see HANDOFF §0b). It was built on Linux, and the Mac
+stall was host overload. `/wallet/` no longer shows the demo address. Remaining: one signed-in
+II read-only check that the shown Account ID matches `dfx ledger account-id --of-principal
+u2in7-tiaaa-aaaab-qc2jq-cai --subaccount <user sub>`.
