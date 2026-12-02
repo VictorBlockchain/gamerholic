@@ -425,7 +425,7 @@ export function WalletView() {
             textTransform="uppercase"
             color="fg.subtle"
           >
-            Recent account activity
+            Recent wallet activity
           </Text>
           <Text fontSize="2xs" color="fg.subtle">
             last {wallet?.activity.length ?? 0} on-chain events
