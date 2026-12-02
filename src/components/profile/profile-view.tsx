@@ -791,42 +791,19 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
         overflow="hidden"
         boxShadow="glow"
       >
-        {/* Cover — the banner art stays inside this frame. Identity sits below it on mobile. */}
-        <Box
-          position="relative"
-          overflow="hidden"
-          bg="#070612"
-          h={{ md: "12rem" }}
-          aspectRatio={{ base: "8 / 3", md: "auto" }}
-        >
-          <Box
-            position="absolute"
-            inset="0"
-            display={{ base: "block", md: "none" }}
-            style={{ filter: "brightness(0.92) saturate(1.12)" }}
-          >
-            <GameCover
-              src={editing ? draft.coverUrl : p.coverUrl}
-              style={{ objectFit: "contain", objectPosition: "center" }}
-            />
-          </Box>
-          <Box
-            position="absolute"
-            inset="0"
-            display={{ base: "none", md: "block" }}
+        {/* Cover */}
+        <Box position="relative" h={{ base: "9rem", md: "12rem" }}>
+          <GameCover
+            src={editing ? draft.coverUrl : p.coverUrl}
             style={{ filter: "brightness(0.55) saturate(1.1)" }}
-          >
-            <GameCover src={editing ? draft.coverUrl : p.coverUrl} />
-          </Box>
+          />
           <Box
-            display={{ base: "none", md: "block" }}
             position="absolute"
             inset="0"
             bg="linear-gradient(180deg, transparent 0%, transparent 46%, rgba(7,6,18,0.92) 100%)"
           />
           {isOwn ? (
             <HStack
-              display={{ base: "none", md: "flex" }}
               position="absolute"
               top="phi3"
               right="phi3"
@@ -854,49 +831,14 @@ export function ProfileView({ viewUsername }: ProfileViewProps = {}) {
               )}
             </HStack>
           ) : (
-            <Box display={{ base: "none", md: "block" }} position="absolute" top="phi3" right="phi3">
+            <Box position="absolute" top="phi3" right="phi3">
               <GhBadge tone="live">Public profile</GhBadge>
             </Box>
           )}
         </Box>
 
         {/* Avatar + name strip */}
-        <Box
-          px={{ base: "phi3", md: "phi5" }}
-          pb={{ base: "phi3", md: "phi4" }}
-          pt={{ base: "phi3", md: "0" }}
-          mt={{ base: "0", md: "-3.5rem" }}
-          position="relative"
-        >
-          <Flex
-            display={{ base: "flex", md: "none" }}
-            justify="flex-end"
-            mb="phi2"
-          >
-            {isOwn ? (
-              editing ? (
-                <HStack gap="2">
-                  <GhButton size="sm" variant="outline" onClick={cancelEdit} leftIcon={<X size={14} />}>
-                    Cancel
-                  </GhButton>
-                  <GhButton size="sm" variant="primary" onClick={save} leftIcon={<Check size={14} />}>
-                    Save profile
-                  </GhButton>
-                </HStack>
-              ) : (
-                <GhButton
-                  size="sm"
-                  variant="soft"
-                  leftIcon={<Pencil size={14} />}
-                  onClick={startEdit}
-                >
-                  Edit profile
-                </GhButton>
-              )
-            ) : (
-              <GhBadge tone="live">Public profile</GhBadge>
-            )}
-          </Flex>
+        <Box px={{ base: "phi3", md: "phi5" }} pb={{ base: "phi3", md: "phi4" }} mt="-3.5rem" position="relative">
           <Flex direction="row" gap={{ base: "3", md: "phi3" }} align="flex-end">
             <Box
               w={{ base: "5.25rem", md: "6.5rem" }}
